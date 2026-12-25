@@ -1,0 +1,42 @@
+# Desktop data, local credentials and recovery snapshots
+[Dd]ata/
+DemoData/
+*.dpapi*
+notes*.json
+*.log
+.env
+.env.*
+*.key
+*.pfx
+*.pem
+# Binaries and test runs
+build/
+build-*/
+archive-*/
+.checks/
+*.exe
+*.exe.config
+*.pdb
+*.tmp
+*.zip
+*.update
+test-*/
+qa*/
+ui-*/
+ux-*/
+preview-*/
+v*-*.png
+test-*-report.txt
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# Local release output
+dist/
+*.msi
+*.cab
+*.wixpdb
+*.dpapi
+*.secrets
+api.txt

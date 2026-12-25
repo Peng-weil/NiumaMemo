@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>牛马备忘录 · Niuma Memo</title>
+  <path fill="#161616" d="M36 0H92C117 0 128 11 128 36V92C128 117 117 128 92 128H36C11 128 0 117 0 92V36C0 11 11 0 36 0Z"/>
+  <path fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" d="M 15 33 C 15 56 51 56 54 31 C 54 50 31 58 31 78 C 31 97 51 96 57 79 L 69 48 C 72 40 78 33 83 29 L 83 46 L 112 73 C 119 81 110 92 101 86 L 85 78 C 82 86 76 93 67 98"/>
+</svg>

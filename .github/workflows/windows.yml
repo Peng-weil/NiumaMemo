@@ -1,0 +1,51 @@
+name: Windows v1.0
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.created == false && !startsWith(github.event.head_commit.message, 'Release v1.0'))
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: ./test.ps1
+        shell: pwsh
+
+  release:
+    if: github.repository == 'Peng-weil/NiumaMemo' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.created || startsWith(github.event.head_commit.message, 'Release v1.0'))))
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency: niuma-release-v1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build, test and package the tested executable
+        shell: pwsh
+        run: ./packaging/package.ps1
+      - name: Install, compare editions, uninstall and check data retention
+        shell: pwsh
+        run: ./packaging/check-install.ps1
+      - name: Publish v1.0 and its SHA-256 checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @('dist/NiumaMemo-v1.0-Setup.msi','dist/NiumaMemo-v1.0-Portable.zip','dist/SHA256SUMS.txt')
+          gh release create v1.0 @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title '牛马备忘录 v1.0 · Niuma Memo' --notes-file docs/v1.0.md --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create release. Existing releases will never be overwritten.' }
+          gh release view v1.0 --repo $env:GITHUB_REPOSITORY --json url,assets,tagName

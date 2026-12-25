@@ -1,0 +1,374 @@
+using System;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace LightNote
+{
+    public sealed class CalendarPanel : Grid
+    {
+        readonly NoteStore store;
+        readonly Note owner;
+        readonly Palette colors;
+        readonly bool deadline;
+        readonly Action<DateTime?> choose;
+        readonly Grid dates = new Grid();
+        readonly Button monthLabel, previous, next;
+        readonly TextBox typed;
+        readonly TextBlock status, placeholder;
+        readonly Border input;
+        DateTime month;
+        DateTime? selected;
+        static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
+        public CalendarPanel(NoteStore store, Palette colors, DateTime initial, string title, bool canClear,
+                             Action<DateTime?> choose, Action close)
+            : this(store, colors, initial, title, canClear, choose, close, true) { }
+
+        public CalendarPanel(NoteStore store, Palette colors, DateTime initial, string title, bool canClear,
+                             Action<DateTime?> choose, Action close, bool hasSelection, Note owner = null)
+        {
+            this.store = store;
+            this.owner = owner;
+            this.colors = colors;
+            this.choose = choose;
+            deadline = canClear;
+            selected = hasSelection ? initial.Date : (DateTime?)null;
+            month = FirstOfMonth(initial);
+            Margin = new Thickness(12, 6, 12, 8);
+            Height = 338;
+            foreach (int size in new[] { 31, 35, 33, 21, 158, 38, 22 })
+                RowDefinitions.Add(new RowDefinition { Height = new GridLength(size) });
+
+            Grid header = Columns(1);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock name = Ui.Text(title, 14, colors.Ink);
+            name.FontWeight = FontWeights.SemiBold;
+            header.Children.Add(name);
+            Add(header, Ui.IconButton("close", "关闭日期选择", colors.Muted, close), 0, 1);
+            Children.Add(header);
+
+            Grid shortcuts = Columns(deadline ? 4 : 3);
+            DateTime today = DateTime.Today;
+            AddShortcut(shortcuts, 0, "今天", today);
+            AddShortcut(shortcuts, 1, "明天", today.AddDays(1));
+            AddShortcut(shortcuts, 2, "下周一", NextMonday(today));
+            if (deadline) AddShortcut(shortcuts, 3, "无截止", null);
+            Add(this, shortcuts, 1, 0);
+
+            Grid navigation = new Grid();
+            foreach (int size in new[] { 34, 0, 34 })
+                navigation.ColumnDefinitions.Add(new ColumnDefinition { Width = size == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(size) });
+            previous = FlatButton("‹", "上个月", delegate { MoveMonth(-1); });
+            next = FlatButton("›", "下个月", delegate { MoveMonth(1); });
+            previous.FontSize = next.FontSize = 19;
+            monthLabel = FlatButton("", "回到本月", delegate { month = FirstOfMonth(DateTime.Today); Refresh(); });
+            monthLabel.FontWeight = FontWeights.SemiBold;
+            monthLabel.FontSize = 13;
+            Add(navigation, previous, 0, 0);
+            Add(navigation, monthLabel, 0, 1);
+            Add(navigation, next, 0, 2);
+            Add(this, navigation, 2, 0);
+
+            Grid weekdays = Columns(7);
+            for (int i = 0; i < 7; i++)
+            {
+                TextBlock nameOfDay = Ui.Text("一二三四五六日"[i].ToString(), 11, i < 5 ? colors.Muted : colors.Accent);
+                nameOfDay.HorizontalAlignment = HorizontalAlignment.Center;
+                Add(weekdays, nameOfDay, 0, i);
+                dates.ColumnDefinitions.Add(new ColumnDefinition());
+            }
+            for (int i = 0; i < 6; i++) dates.RowDefinitions.Add(new RowDefinition());
+            KeyboardNavigation.SetTabNavigation(dates, KeyboardNavigationMode.Once);
+            dates.PreviewKeyDown += OnCalendarKey;
+            Add(this, weekdays, 3, 0);
+            Add(this, dates, 4, 0);
+
+            Grid entry = Columns(1);
+            entry.Margin = new Thickness(0, 6, 0, 1);
+            entry.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            input = new Border
+            {
+                CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 0, 9, 0),
+                BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 7, 0)
+            };
+            Grid field = new Grid();
+            typed = Ui.Input("输入日期", selected.HasValue ? Planner.DateKey(selected.Value) : "", 13, colors.Ink);
+            typed.MaxLength = 24;
+            typed.ToolTip = deadline ? "输入 12.10 选下一次 12 月 10 日，也可输入完整年月日" : "输入日期，如 12.10 或 2026-12-10";
+            placeholder = Ui.Text("输入日期，如 12.10", 12, colors.Muted);
+            placeholder.IsHitTestVisible = false;
+            field.Children.Add(typed);
+            field.Children.Add(placeholder);
+            input.Child = field;
+            entry.Children.Add(input);
+            Button apply = FlatButton("确定", "确认输入的日期", ApplyInput);
+            apply.Background = Ui.Brush(colors.Accent);
+            apply.Foreground = Ui.Brush(colors.Paper);
+            Add(entry, apply, 0, 1);
+            Add(this, entry, 5, 0);
+            status = Ui.Text("", 11, colors.Muted);
+            status.Margin = new Thickness(3, 0, 0, 0);
+            Add(this, status, 6, 0);
+
+            typed.TextChanged += delegate { UpdateInput(true); };
+            typed.GotKeyboardFocus += delegate { input.BorderBrush = Ui.Brush(colors.Accent); };
+            typed.LostKeyboardFocus += delegate { input.BorderBrush = Ui.Brush(colors.Line); };
+            typed.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; ApplyInput(); }
+                else if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    e.Handled = true;
+                    FocusDay(selected.HasValue && FirstOfMonth(selected.Value) == month ? selected.Value : month);
+                }
+            };
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape) { e.Handled = true; close(); }
+            };
+            UpdateInput(false);
+            Loaded += delegate
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
+                {
+                    if (IsVisible) { typed.Focus(); typed.SelectAll(); }
+                }));
+            };
+        }
+
+        internal void FitInto(double available)
+        {
+            if (available >= 354) return;
+            Margin = new Thickness(12, 3, 12, 3);
+            int[] rows = { 26, 30, 26, 16, 126, 32, 18 };
+            int extra = Math.Max(0, Math.Min(64, (int)Math.Floor(available) - 284));
+            rows[4] += extra / 2;
+            rows[2] += extra / 8;
+            rows[1] += extra / 8;
+            rows[5] += extra / 8;
+            rows[6] += extra / 8;
+            Height = 0;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                RowDefinitions[i].Height = new GridLength(rows[i]); Height += rows[i];
+            }
+        }
+
+        static Grid Columns(int count)
+        {
+            Grid grid = new Grid();
+            for (int i = 0; i < count; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            return grid;
+        }
+
+        static void Add(Grid grid, UIElement item, int row, int column)
+        {
+            Grid.SetRow(item, row);
+            Grid.SetColumn(item, column);
+            grid.Children.Add(item);
+        }
+
+        Button FlatButton(string text, string name, Action action)
+        {
+            Button button = Ui.Button(text, name, action);
+            button.MinHeight = 0;
+            button.Padding = new Thickness(0);
+            button.FontSize = 12;
+            button.Foreground = Ui.Brush(colors.Ink);
+            button.BorderThickness = new Thickness(1);
+            return button;
+        }
+
+        void AddShortcut(Grid parent, int column, string name, DateTime? value)
+        {
+            string tip = value.HasValue ? name + " · " + Planner.DateKey(value.Value) : "清除截止日期";
+            Button shortcut = FlatButton(name, tip, delegate { choose(value); });
+            shortcut.Margin = new Thickness(column == 0 ? 0 : 3, 3, column == parent.ColumnDefinitions.Count - 1 ? 0 : 3, 3);
+            shortcut.Background = Ui.Brush(colors.Line);
+            shortcut.Foreground = Ui.Brush(value.HasValue ? colors.Accent : colors.Ink);
+            Add(parent, shortcut, 0, column);
+        }
+
+        static DateTime FirstOfMonth(DateTime value) { return new DateTime(value.Year, value.Month, 1); }
+
+        void MoveMonth(int delta)
+        {
+            if ((delta < 0 && !previous.IsEnabled) || (delta > 0 && !next.IsEnabled)) return;
+            month = month.AddMonths(delta);
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            previous.IsEnabled = month != DateTime.MinValue;
+            next.IsEnabled = month != FirstOfMonth(DateTime.MaxValue);
+            monthLabel.Content = month.ToString("yyyy年 M月", Chinese);
+            dates.Children.Clear();
+            DateTime today = DateTime.Today;
+            int padding = ((int)month.DayOfWeek + 6) % 7;
+            DateTime first = month.AddDays(-padding);
+            int count = Math.Min(42, (DateTime.MaxValue.Date - first).Days + 1);
+            for (int i = 0; i < count; i++)
+            {
+                DateTime date = first.AddDays(i);
+                bool picked = date == selected;
+                bool isToday = date == today;
+                bool marked = !deadline && Planner.HasDayMarker(store, date, owner == null ? null : owner.Id,
+                    owner == null ? null : owner.ProjectFilter);
+                string tip = Planner.DateKey(date) + (isToday ? " 今天" : "") + (picked ? " 已选" : "") + (marked ? " 有记录" : "");
+                Button day = FlatButton("", tip, delegate { choose(date); });
+                day.Tag = date;
+                day.Margin = new Thickness(3, 1, 3, 1);
+                if (picked) day.Background = Ui.Brush(colors.Accent);
+                if (isToday) day.BorderBrush = Ui.Brush(colors.Accent);
+                Grid cell = new Grid();
+                day.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                day.VerticalContentAlignment = VerticalAlignment.Stretch;
+                TextBlock number = Ui.Text(date.Day.ToString(), 12, picked ? colors.Paper : isToday ? colors.Accent : colors.Ink);
+                number.HorizontalAlignment = HorizontalAlignment.Center;
+                if (picked || isToday) number.FontWeight = FontWeights.SemiBold;
+                else if (date.Month != month.Month) number.Opacity = 0.38;
+                if (marked)
+                {
+                    number.Margin = new Thickness(0, 0, 0, 2);
+                    cell.Children.Add(new Border
+                    {
+                        Width = 3, Height = 3, CornerRadius = new CornerRadius(2),
+                        Background = Ui.Brush(picked ? colors.Paper : colors.Accent),
+                        Margin = new Thickness(0, 0, 0, 1),
+                        VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center
+                    });
+                }
+                cell.Children.Add(number);
+                day.Content = cell;
+                Add(dates, day, i / 7, i % 7);
+            }
+        }
+
+        void FocusDay(DateTime date)
+        {
+            if (FirstOfMonth(date) != month) { month = FirstOfMonth(date); Refresh(); }
+            foreach (Button button in dates.Children)
+                if ((DateTime)button.Tag == date) { button.Focus(); break; }
+        }
+
+        void OnCalendarKey(object sender, KeyEventArgs e)
+        {
+            Button button = Keyboard.FocusedElement as Button;
+            if (button == null || !(button.Tag is DateTime) || Keyboard.Modifiers != ModifierKeys.None) return;
+            DateTime date = (DateTime)button.Tag;
+            int step;
+            switch (e.Key)
+            {
+                case Key.Left: step = -1; break;
+                case Key.Right: step = 1; break;
+                case Key.Up: step = -7; break;
+                case Key.Down: step = 7; break;
+                case Key.Home: step = 0; date = DateTime.Today; break;
+                case Key.PageUp: case Key.PageDown:
+                    int delta = e.Key == Key.PageUp ? -1 : 1;
+                    if ((delta < 0 && FirstOfMonth(date) == DateTime.MinValue) ||
+                        (delta > 0 && FirstOfMonth(date) == FirstOfMonth(DateTime.MaxValue))) return;
+                    step = 0;
+                    date = date.AddMonths(delta);
+                    break;
+                default: return;
+            }
+            e.Handled = true;
+            if ((date - DateTime.MinValue).Days + step >= 0 && (DateTime.MaxValue - date).Days >= step)
+                FocusDay(date.AddDays(step));
+        }
+
+        void UpdateInput(bool edited)
+        {
+            DateTime? oldSelection = selected;
+            AutomationProperties.SetHelpText(typed, "");
+            placeholder.Visibility = typed.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+            input.BorderBrush = Ui.Brush(typed.IsKeyboardFocused ? colors.Accent : colors.Line);
+            status.Foreground = Ui.Brush(colors.Muted);
+            DateTime date;
+            if (TryInput(typed.Text, DateTime.Today, deadline, out date))
+            {
+                selected = date;
+                if (edited) month = FirstOfMonth(date);
+                status.Text = (date == DateTime.Today ? "今天 · " : "") + date.ToString("yyyy年M月d日 dddd", Chinese);
+                if (deadline && date < DateTime.Today)
+                {
+                    status.Text += " · 已过期";
+                    status.Foreground = Ui.Brush(colors.Key == "dark" ? "#EBAD94" : "#A54D3D");
+                }
+            }
+            else
+            {
+                selected = null;
+                status.Text = deadline ? "可直接点选日期，或输入后按回车" : "圆点表示当天有任务或日志";
+            }
+            if (!deadline && selected.HasValue) status.Text += "   ·   圆点表示有记录";
+            if (!edited || selected != oldSelection) Refresh();
+        }
+
+        void ApplyInput()
+        {
+            DateTime date;
+            if (TryInput(typed.Text, DateTime.Today, deadline, out date)) { choose(date); return; }
+            typed.Focus();
+            typed.SelectAll();
+            status.Text = "日期无效，请填写月日或完整年月日";
+            status.Foreground = input.BorderBrush = Ui.Brush(colors.Key == "dark" ? "#EBAD94" : "#A54D3D");
+            AutomationProperties.SetHelpText(typed, status.Text);
+        }
+
+        public static DateTime NextMonday(DateTime today)
+        {
+            return today.Date.AddDays(7 - ((int)today.DayOfWeek + 6) % 7);
+        }
+
+        public static bool TryInput(string text, DateTime today, bool deadline, out DateTime result)
+        {
+            result = today.Date;
+            if (String.IsNullOrWhiteSpace(text)) return false;
+            try { text = text.Trim().Normalize(NormalizationForm.FormKC).Replace('。', '.'); }
+            catch (ArgumentException) { return false; }
+            if (text == "下周一") { result = NextMonday(today); return true; }
+            Match parts = Regex.Match(text, @"^([0-9]{1,2})(?:[./-]|月)([0-9]{1,2})日?$");
+            if (!parts.Success)
+            {
+                if (Regex.IsMatch(text, @"[^\x00-\x7F年月日今明后天]")) return false;
+                return Planner.TryDate(text, today, out result);
+            }
+            int monthNumber = Int32.Parse(parts.Groups[1].Value, CultureInfo.InvariantCulture);
+            int day = Int32.Parse(parts.Groups[2].Value, CultureInfo.InvariantCulture);
+            if (monthNumber < 1 || monthNumber > 12 || day < 1) return false;
+            // A leap day can be eight years away when the intervening century is not a leap year.
+            int end = deadline ? Math.Min(today.Year + 8, 9999) : today.Year;
+            for (int year = today.Year; year <= end; year++)
+            {
+                if (day > DateTime.DaysInMonth(year, monthNumber)) continue;
+                DateTime candidate = new DateTime(year, monthNumber, day);
+                if (!deadline || candidate >= today.Date) { result = candidate; return true; }
+            }
+            return false;
+        }
+
+        public static void RunDateTests(Action<bool, string> check)
+        {
+            DateTime today = new DateTime(2026, 12, 28, 9, 0, 0);
+            DateTime result;
+            check(TryInput("12.10", today, true, out result) && result == new DateTime(2027, 12, 10)
+                && TryInput("１２。２８", today, true, out result) && result == today.Date, "截止日期简写优先今天或下一次，支持全角输入");
+            check(TryInput("2026-12-10", today, true, out result) && result == new DateTime(2026, 12, 10)
+                && TryInput("12.10", today, false, out result) && result == new DateTime(2026, 12, 10), "完整日期和浏览日历可选择过去");
+            check(TryInput("2月29日", today, true, out result) && result == new DateTime(2028, 2, 29)
+                && !TryInput("2.30", today, true, out result) && !TryInput("2027-02-29", today, true, out result), "截止日期跳到下一个有效闰日并拒绝无效日期");
+            check(NextMonday(today) == new DateTime(2027, 1, 4) && NextMonday(today.AddDays(6)) == new DateTime(2027, 1, 4)
+                && TryInput("明天", today, true, out result) && result == today.Date.AddDays(1), "下周一从周一至周日一致，明天按实际日期计算");
+        }
+    }
+}

@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
+
+namespace LightNote
+{
+    [DataContract]
+    public sealed class PlannerTask
+    {
+        [DataMember] public string Id = Guid.NewGuid().ToString("N");
+        [DataMember] public string NoteId = "";
+        [DataMember(EmitDefaultValue = false)] public string ProjectId;
+        [DataMember] public string Text = "";
+        [DataMember] public string CreatedOn = Planner.DateKey(DateTime.Today);
+        [DataMember(EmitDefaultValue = false)] public string DueOn;
+        [DataMember(EmitDefaultValue = false)] public string OriginalText;
+        [DataMember(EmitDefaultValue = false)] public string DateLabel;
+        [DataMember(EmitDefaultValue = false)] public string Metric;
+        [DataMember(EmitDefaultValue = false)] public bool Tentative;
+        [DataMember(EmitDefaultValue = false)] public bool MonthOnly;
+        [DataMember(EmitDefaultValue = false)] public bool ProjectEvent;
+        [DataMember] public bool Done;
+        [DataMember] public long Order;
+        [DataMember(EmitDefaultValue = false)] public string CompletedOn;
+        [DataMember(EmitDefaultValue = false)] public string Repeat;
+        // Changing a schedule starts a new pending interval without rewriting the
+        // original creation date or earlier ticks on the calendar.
+        [DataMember(EmitDefaultValue = false)] public string ScheduleFrom;
+        [DataMember(EmitDefaultValue = false)] public List<string> CompletedDays;
+        [DataMember(EmitDefaultValue = false)] public List<PlanStage> Stages;
+        public bool HasStages { get { return Stages != null && Stages.Count > 0; } }
+        public PlanStage NextStage { get { return HasStages ? Stages.FirstOrDefault(s => !s.Done) : null; } }
+        public DateTime? ActionDate
+        {
+            get
+            {
+                PlanStage next = NextStage;
+                DateTime? due = DueDate;
+                if (next == null) return due;
+                DateTime? stage = next.DueDate;
+                return stage.HasValue && (!due.HasValue || stage.Value < due.Value) ? stage : due;
+            }
+        }
+        public DateTime StartDate { get { DateTime date; return Planner.TryDate(CreatedOn, DateTime.Today, out date) ? date : DateTime.Today; } }
+        public DateTime ScheduleStart
+        {
+            get
+            {
+                DateTime start = StartDate, date;
+                return !String.IsNullOrEmpty(ScheduleFrom) && Planner.TryDate(ScheduleFrom, start, out date) && date > start ? date : start;
+            }
+        }
+        public DateTime? DueDate { get { DateTime date; return Planner.TryDate(DueOn, StartDate, out date) ? (DateTime?)date : null; } }
+        public void Normalize()
+        {
+            if (String.IsNullOrWhiteSpace(Id)) Id = Guid.NewGuid().ToString("N");
+            Text = Text ?? ""; NoteId = NoteId ?? ""; CreatedOn = Planner.DateKey(StartDate);
+            if (Stages != null)
+            {
+                Stages.RemoveAll(s => s == null);
+                var ids = new HashSet<string>();
+                foreach (PlanStage stage in Stages) stage.Normalize(ids);
+                if (Stages.Count == 0) Stages = null;
+            }
+            DateTime? date = DueDate; DueOn = date.HasValue ? Planner.DateKey(date.Value) : null;
+            if (!date.HasValue)
+            {
+                if (!ProjectEvent) DateLabel = LocalTaskParser.WorkLabel(DateLabel);
+                Tentative = MonthOnly = false;
+            }
+            if (MonthOnly && date.HasValue) Tentative = true;
+            if (DateLabel == null) ProjectEvent = false;
+            if (HasStages || date.HasValue || !Planner.IsRepeat(Repeat)) Repeat = null;
+            if (ScheduleFrom != null) ScheduleFrom = Planner.DateKey(ScheduleStart);
+            if (CompletedDays != null)
+            {
+                DateTime parsed;
+                CompletedDays = CompletedDays.Where(key => DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)).Distinct().ToList();
+                if (CompletedDays.Count == 0) CompletedDays = null;
+            }
+            if (!Done) CompletedOn = null;
+            else
+            {
+                DateTime finished;
+                CompletedOn = Planner.DateKey(Planner.TryDate(CompletedOn, StartDate, out finished) ? finished : ScheduleStart);
+                if (Repeat != null) Planner.ArchiveCompletion(this);
+            }
+        }
+    }
+
+    public static class Planner
+    {
+        internal static string FormatDate(DateTime day, string format)
+        { return day.ToString(format, CultureInfo.InvariantCulture); }
+        public static string DateKey(DateTime day) { return FormatDate(day, "yyyy-MM-dd"); }
+        public static bool TryDate(string text, DateTime reference, out DateTime date)
+        {
+            date = reference.Date; if (String.IsNullOrWhiteSpace(text)) return false; text = text.Trim();
+            if (text == "今天") return true;
+            if (text == "明天" || text == "后天")
+            {
+                int days = text == "明天" ? 1 : 2;
+                if (date > DateTime.MaxValue.Date.AddDays(-days)) return false;
+                date = date.AddDays(days); return true;
+            }
+            string[] full = { "yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "yyyy/M/d", "yyyy.MM.dd", "yyyy.M.d", "yyyy年M月d日" };
+            if (DateTime.TryParseExact(text, full, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) { date = date.Date; return true; }
+            Match shortDate = Regex.Match(text, @"^(\d{1,2})(?:[./-]|月)(\d{1,2})日?$");
+            if (shortDate.Success)
+            {
+                try { date = new DateTime(reference.Year, Int32.Parse(shortDate.Groups[1].Value), Int32.Parse(shortDate.Groups[2].Value)); return true; } catch (ArgumentOutOfRangeException) { return false; }
+            }
+            return false;
+        }
+        public static bool IsRepeat(string repeat) { return repeat == "daily" || repeat == "weekdays"; }
+        static bool DoneOn(PlannerTask task, string key)
+        {
+            return (task.Done && task.CompletedOn == key) || (task.CompletedDays != null && task.CompletedDays.Contains(key));
+        }
+        public static bool DoneOn(PlannerTask task, DateTime day) { return DoneOn(task, DateKey(day)); }
+        public static bool IsPending(PlannerTask task, DateTime day)
+        {
+            if (task.Done || String.IsNullOrWhiteSpace(task.Text) || day.Date < task.ScheduleStart) return false;
+            if (task.Repeat == "weekdays" && (day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday)) return false;
+            return task.CompletedDays == null || !DoneOn(task, day);
+        }
+        public static List<PlannerTask> Daily(NoteStore store, DateTime day, string noteId = null)
+        { return store.TasksFor(noteId).Where(t => !t.DueDate.HasValue && IsPending(t, day)).OrderBy(t => t.Order).ThenBy(t => t.StartDate).ToList(); }
+        public static List<PlannerTask> LongTerm(NoteStore store, DateTime day, string noteId = null)
+        { return store.TasksFor(noteId).Where(t => t.DueDate.HasValue && IsPending(t, day)).OrderBy(t => t.Order).ThenBy(t => t.DueDate).ThenBy(t => t.StartDate).ToList(); }
+        public static List<PlannerTask> Completed(NoteStore store, DateTime day, string noteId = null)
+        {
+            string key = DateKey(day);
+            return store.TasksFor(noteId).Where(t => DoneOn(t, key) && !String.IsNullOrWhiteSpace(t.Text)).OrderBy(t => t.Order).ToList();
+        }
+        public static string DueLabel(PlannerTask task, DateTime day)
+        {
+            if (task.Repeat == "daily") return "每天";
+            if (task.Repeat == "weekdays") return "周一至周五";
+            if (!task.DueDate.HasValue) return task.ScheduleStart < day.Date ? "顺延 · " + FormatDate(task.ScheduleStart, "MM.dd") : "";
+            DateTime due = task.DueDate.Value;
+            if (task.MonthOnly) return "计划截止 " + TaskRecognition.MonthText(due);
+            if (task.Tentative) return "计划截止日 " + FormatDate(due, "yyyy.M.d");
+            if (due < day.Date) return FormatDate(due, "MM.dd") + " · 逾期 " + (day.Date - due).Days + " 天";
+            if (due == day.Date) return "今天截止";
+            return FormatDate(due, due.Year == day.Year ? "MM.dd" : "yyyy.MM.dd") + " 截止";
+        }
+        // A routine is one record plus the dates that were actually checked off.
+        // Neither startup nor skipped days create synthetic tasks.
+        static void RecordDay(PlannerTask task, string key)
+        {
+            if (task.CompletedDays == null) task.CompletedDays = new List<string>();
+            if (!task.CompletedDays.Contains(key)) task.CompletedDays.Add(key);
+        }
+        internal static void ArchiveCompletion(PlannerTask task)
+        {
+            if (task.Done && !String.IsNullOrEmpty(task.CompletedOn)) RecordDay(task, task.CompletedOn);
+            task.Done = false;
+            task.CompletedOn = null;
+        }
+        public static void Complete(PlannerTask task, bool done, DateTime day)
+        {
+            string key = DateKey(day);
+            if (done)
+            {
+                if (!IsPending(task, day)) return;
+                if (IsRepeat(task.Repeat)) RecordDay(task, key);
+                else { task.Done = true; task.CompletedOn = key; }
+            }
+            else
+            {
+                if (task.CompletedDays != null) task.CompletedDays.Remove(key);
+                if (task.CompletedOn == key) { task.Done = false; task.CompletedOn = null; }
+            }
+        }
+        internal static Note JournalPage(NoteStore store, DateTime day, Note appearance)
+        {
+            string key = DateKey(day);
+            var existing = store.Notes.FirstOrDefault(n => !n.Trashed && n.JournalDate == key);
+            if (existing != null) return existing;
+            // Browsing an empty day must not create a stored record.
+            var page = new Note { JournalDate = key, Title = FormatDate(day, "yyyy.M.d") + " 日志", Markdown = "",
+                Hidden = true, NewJournal = true, Theme = appearance.Theme, Font = appearance.Font,
+                FontSize = appearance.FontSize, Bold = appearance.Bold };
+            page.Normalize();
+            return page;
+        }
+        public static bool HasDayMarker(NoteStore store, DateTime day, string noteId = null, string filter = null)
+        {
+            string key = DateKey(day);
+            return (noteId == null && store.Notes.Any(n => !n.Trashed && n.JournalDate == key)) || store.TasksFor(noteId).Any(t =>
+                Project.Matches(filter, t.ProjectId) && (t.CreatedOn == key || (!t.MonthOnly && t.DueOn == key) || DoneOn(t, key) ||
+                (t.HasStages && t.Stages.Any(s => s.DueOn == key || s.CompletedOn == key))));
+        }
+    }
+    public sealed class DoubleTabGesture
+    {
+        DateTime? first;
+        public bool Press(DateTime now, bool repeated)
+        {
+            if (repeated) return false;
+            if (first.HasValue && now >= first.Value && (now - first.Value).TotalMilliseconds <= 450) { first = null; return true; }
+            first = now; return false;
+        }
+        public void Reset() { first = null; }
+    }
+}
