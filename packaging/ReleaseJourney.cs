@@ -72,15 +72,27 @@ internal static class ReleaseJourney
         Require(Directory.GetFileSystemEntries(Portable).Length == 2, "Unexpected portable payload");
     }
 
+    private sealed class PolicyBlocked : Exception { }
+
     static void Setup(bool install)
     {
         var action = install ? "/i" : "/x";
-        var args = action + " \"" + Path.Combine(Downloads, Msi) + "\" /qn /norestart";
+        string trace = Path.Combine(Profile, "installer.log");
+        var args = action + " \"" + Path.Combine(Downloads, Msi) + "\" /qn /norestart /L*v \"" + trace + "\"";
         using (var proc = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), args) {
             UseShellExecute = false
         }))
         {
             Require(proc.WaitForExit(90000), "Installer timeout");
+            if (proc.ExitCode != 0 && File.Exists(trace))
+            {
+                foreach (var line in File.ReadLines(trace).Where(x =>
+                    x.Contains("DisableMSI") || x.Contains("DisableUserInstalls") ||
+                    x.Contains("forbidden by system policy") || x.Contains("MainEngineThread is returning")).Take(10))
+                    Log("Installer: " + line);
+            }
+            if (install && proc.ExitCode == 1625 && !Directory.Exists(Installed) && !File.Exists(Link))
+                throw new PolicyBlocked();
             Require(proc.ExitCode == 0, action + " exit code " + proc.ExitCode);
         }
         Require(File.Exists(Link) == install, "Start menu entry mismatch");
@@ -144,13 +156,16 @@ internal static class ReleaseJourney
     {
         string exe = Path.Combine(folder, "LightNote.exe");
         Require(!Process.GetProcessesByName("LightNote").Any(), "An earlier instance is still running");
-        Process.Start(new ProcessStartInfo(folder == Installed ? Link : exe) { UseShellExecute = true });
+        Process started = Process.Start(new ProcessStartInfo(folder == Installed ? Link : exe) { UseShellExecute = true });
         Process app = null;
         WaitFor(delegate {
             app = Process.GetProcessesByName("LightNote").SingleOrDefault();
             return app != null && app.MainWindowHandle != IntPtr.Zero;
         }, "Application window after launch", 25);
         Require(String.Equals(app.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase), "Unexpected executable");
+        // Shell links can return no process. Keep its handle while the window is still alive.
+        if (started != null && started.Id == app.Id) { app.Dispose(); app = started; }
+        Require(app.Handle != IntPtr.Zero, "Missing application handle");
         Editor(app);
         Log("PASS visible window and enabled task editor via " + (folder == Installed ? "Start menu shortcut" : "extracted executable"));
         return app;
@@ -247,9 +262,13 @@ internal static class ReleaseJourney
             Log("PASS clean profile, standard Windows user, not administrator");
             Download();
             int failures = 0;
-            try { InstalledJourney(); } catch (Exception ex) { Log("FAIL installed: " + ex.Message); failures++; }
-            try { Exercise(Portable); } catch (Exception ex) { Log("FAIL portable: " + ex.Message); failures++; }
+            bool blocked = false;
+            try { InstalledJourney(); }
+            catch (PolicyBlocked) { Log("BLOCKED MSI: Windows Installer policy rejected this per-user install (1625)"); blocked = true; }
+            catch (Exception ex) { Log("FAIL installed: " + ex.Message + " " + ex.StackTrace); failures++; }
+            try { Exercise(Portable); } catch (Exception ex) { Log("FAIL portable: " + ex.Message + " " + ex.StackTrace); failures++; }
             if (failures > 0) return 1;
+            if (blocked) { Log("PASS portable only, MSI blocked by policy"); return 25; }
             Require(State(Installed).Notes[0].Id != State(Portable).Notes[0].Id, "Editions shared a note");
             Log("PASS independent storage for installed and portable editions");
             return 0;

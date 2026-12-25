@@ -31,7 +31,8 @@ $users = Get-LocalGroup -SID 'S-1-5-32-545'
 if ($account.SID.Value -notin (Get-LocalGroupMember -Group $users).SID.Value) {
     Add-LocalGroupMember -Group $users -Member $account
 }
-Write-Host "Launching under a new standard user on $env:ImageOS"
+$os = Get-CimInstance Win32_OperatingSystem
+Write-Host "Launching under a new standard user on $($os.Caption) $($os.Version) $env:PROCESSOR_ARCHITECTURE"
 # Leave the environment block unset so Windows derives it from this new profile.
 $start = [Diagnostics.ProcessStartInfo]::new($exe)
 $start.UserName = $name
@@ -47,4 +48,10 @@ $log = Join-Path $env:SystemDrive "Users\$name\journey.txt"
 if (!(Test-Path -LiteralPath $log)) { throw "No result under the test profile. Exit code $($child.ExitCode)" }
 $report = Get-Content -LiteralPath $log -Encoding utf8
 $report | Write-Output
+# MSI is required on Windows clients. On servers, surface policy denial separately
+# while still requiring the entire portable journey, without changing system policy.
+if ($child.ExitCode -eq 25 -and $os.ProductType -eq 3 -and $report[-1] -eq 'PASS portable only, MSI blocked by policy') {
+    Write-Host '::warning::Server policy denied MSI (1625). Only portable usage passed.'
+    return
+}
 if ($child.ExitCode -ne 0 -or $report[-1] -notlike 'PASS independent storage*') { throw 'Release installation test failed.' }
