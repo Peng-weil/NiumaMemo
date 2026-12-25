@@ -11,6 +11,9 @@ namespace LightNote
     {
         // Both levels share these columns so dates and checkboxes stay aligned.
         const double DateWidth = 69, CheckWidth = 24;
+        // A 21-unit box centered in a 24-unit column has a half-pixel offset.
+        // With nested grids WPF can round that in opposite directions at 100% DPI.
+        static readonly Thickness CheckInset = new Thickness(0, 0, 1, 0);
         StackPanel stagePanel;
         bool stagesOpen;
         FrameworkElement activeStep;
@@ -125,27 +128,6 @@ namespace LightNote
             return pair;
         }
 
-        // A fallback font can make a short Chinese date wider than its column.
-        // Fit the full label within the date cell without growing into the checkbox.
-        static readonly DataTemplate DateLabelTemplate = BuildDateLabelTemplate();
-        static DataTemplate BuildDateLabelTemplate()
-        {
-            var scale = new FrameworkElementFactory(typeof(Viewbox));
-            scale.SetValue(Viewbox.StretchDirectionProperty, StretchDirection.DownOnly);
-            scale.SetValue(Viewbox.StretchProperty, Stretch.Uniform);
-            var label = new FrameworkElementFactory(typeof(TextBlock));
-            label.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
-            scale.AppendChild(label);
-            return new DataTemplate { VisualTree = scale };
-        }
-
-        static void FitDeadline(Button button)
-        {
-            button.MaxWidth = DateWidth - 1;
-            button.HorizontalContentAlignment = HorizontalAlignment.Right;
-            button.ContentTemplate = DateLabelTemplate;
-        }
-
         static Grid StepLine()
         {
             var line = new Grid { MinHeight = 23 };
@@ -167,7 +149,6 @@ namespace LightNote
             var deadline = Ui.Button(caption, "修改阶段日期：" + stage.Text, delegate { owner.EditPlan(Task, stage.Id); });
             AutomationProperties.SetAutomationId(deadline, "StageDate");
             deadline.MinHeight = 21; deadline.FontSize = 11.5;
-            FitDeadline(deadline);
             deadline.HorizontalAlignment = HorizontalAlignment.Right;
             deadline.Margin = new Thickness(0, 0, 1, 0); deadline.Padding = new Thickness(1, 0, 3, 0);
             deadline.ToolTip = "阶段截止日 " + stage.DueOn + (finished ? "" : " · 编辑阶段");
@@ -186,7 +167,7 @@ namespace LightNote
             Grid.SetColumn(deadline, 1); line.Children.Add(deadline);
 
             var done = new CheckBox { VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center, IsChecked = stage.Done, IsEnabled = !finished,
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = CheckInset, IsChecked = stage.Done, IsEnabled = !finished,
                 Foreground = Ui.Brush(p.Key == "dark" ? "#78CFA2" : "#338461"),
                 BorderBrush = check.BorderBrush, Background = check.Background };
             AutomationProperties.SetAutomationId(done, "StageCompletion");
