@@ -31,9 +31,17 @@ $users = Get-LocalGroup -SID 'S-1-5-32-545'
 if ($account.SID.Value -notin (Get-LocalGroupMember -Group $users).SID.Value) {
     Add-LocalGroupMember -Group $users -Member $account
 }
-$credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
 Write-Host "Launching under a new standard user on $env:ImageOS"
-$child = Start-Process -FilePath $exe -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden -PassThru
+# Leave the environment block unset so Windows derives it from this new profile.
+$start = [Diagnostics.ProcessStartInfo]::new($exe)
+$start.UserName = $name
+$start.Domain = $env:COMPUTERNAME
+$start.Password = $password
+$start.UseShellExecute = $false
+$start.LoadUserProfile = $true
+$start.WorkingDirectory = $work
+$start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+$child = [Diagnostics.Process]::Start($start)
 if (!$child.WaitForExit(360000)) { throw 'Timed out testing the downloads.' }
 $log = Join-Path $env:SystemDrive "Users\$name\journey.txt"
 if (!(Test-Path -LiteralPath $log)) { throw "No result under the test profile. Exit code $($child.ExitCode)" }

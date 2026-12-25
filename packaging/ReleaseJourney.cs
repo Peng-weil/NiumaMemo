@@ -20,10 +20,8 @@ internal static class ReleaseJourney
     const string TaskText = "准备彩旗";
     const string DraftText = "核对活动清单";
     static readonly string Profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    static string Local, Installed, Link;
     static readonly string Downloads = Path.Combine(Profile, "Downloads");
-    static readonly string Installed = Path.Combine(Local, "Programs", "NiumaMemo");
-    static readonly string Link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "牛马备忘录.lnk");
     static readonly string Portable = Path.Combine(Downloads, "免安装版 Windows", "牛马备忘录");
     static readonly string Report = Path.Combine(Profile, "journey.txt");
 
@@ -236,7 +234,15 @@ internal static class ReleaseJourney
             var principal = new WindowsPrincipal(WindowsIdentity.GetCurrent());
             Require(!principal.IsInRole(WindowsBuiltInRole.Administrator) &&
                 principal.IsInRole(WindowsBuiltInRole.User), "Not a standard user");
-            Require(Local.StartsWith(Profile + "\\", StringComparison.OrdinalIgnoreCase), "Profile mismatch");
+            // A non-interactive profile may have never had its shell folders opened by Explorer.
+            Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
+            var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs, Environment.SpecialFolderOption.Create);
+            Require(Local.StartsWith(Profile + "\\", StringComparison.OrdinalIgnoreCase), "Local application data path mismatch: " + Local);
+            Require(programs.StartsWith(Profile + "\\", StringComparison.OrdinalIgnoreCase), "Start menu path mismatch: " + programs);
+            Require(Path.GetTempPath().StartsWith(Profile + "\\", StringComparison.OrdinalIgnoreCase), "Temp folder mismatch: " + Path.GetTempPath());
+            Directory.CreateDirectory(Path.GetTempPath());
+            Installed = Path.Combine(Local, "Programs", "NiumaMemo");
+            Link = Path.Combine(programs, "牛马备忘录.lnk");
             Require(!Directory.Exists(Installed) && !File.Exists(Link) && !Directory.Exists(Portable), "Existing installation");
             Log("PASS clean profile, standard Windows user, not administrator");
             Download();
