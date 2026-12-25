@@ -76,10 +76,13 @@ namespace LightNote
                     file.Load().PlannerTasks.Single().Stages.Count == 3, "计划只算一条待办，按第一阶段定位，三个阶段与总任务一次保存");
                 var parent = Named<CheckBox>(view, "完成：写完活动方案");
                 var stage = Named<CheckBox>(view, "完成阶段：完成构思");
-                check(rect(button("修改阶段日期：完成构思")).Right <= rect(stage).Left &&
-                    rect(button("总截止日 2027-01-10 · 编辑阶段：写完活动方案")).Right <= rect(parent).Left &&
-                    Math.Abs(rect(stage).Left - rect(parent).Left) < 1 && bounds.Contains(rect(parent)),
-                    "主任务和阶段的完成框均在日期右侧，同列对齐");
+                var stageDate = rect(button("修改阶段日期：完成构思"));
+                var totalDate = rect(button("总截止日 2027-01-10 · 编辑阶段：写完活动方案"));
+                var aligned = stageDate.Right <= rect(stage).Left && totalDate.Right <= rect(parent).Left &&
+                    Math.Abs(rect(stage).Left - rect(parent).Left) < 1 && bounds.Contains(rect(parent));
+                check(aligned, "主任务和阶段的完成框均在日期右侧，同列对齐" +
+                    (aligned ? "" : String.Format(" parent={0} date={1} stage={2} date={3}",
+                        rect(parent), totalDate, rect(stage), stageDate)));
                 tick("完成：写完活动方案"); click("继续执行");
                 check(!task.Done && task.NextStage.Text == "完成构思" && !parent.IsChecked.Value, "误触总任务可取消，不丢失阶段");
                 tick("完成阶段：完成构思");

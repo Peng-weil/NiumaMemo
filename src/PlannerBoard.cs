@@ -561,6 +561,8 @@ namespace LightNote
                 urgent ? (p.Key == "dark" ? "#FFCC97" : "#A0581A") :
                 due.HasValue && !numeric ? p.Accent : p.Muted);
             date.Background = late ? Ui.Brush("#18EA4545") : urgent ? Ui.Brush("#20EFA33A") : Brushes.Transparent;
+            if (date.Content is string) FitDeadline(date);
+            else { date.ContentTemplate = null; date.HorizontalContentAlignment = HorizontalAlignment.Center; }
             showDate = caption.Length > 0;
             UpdateStages(p, done);
             Hover();
