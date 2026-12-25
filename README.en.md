@@ -38,6 +38,10 @@ Once configured, automatic recognition sends eligible new tasks, the reference d
 
 [Build and test](docs/BUILD.md) · [Report a bug](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [Security](SECURITY.md)
 
+## License
+
+Niuma Memo, including the v1.0 release, is available under the [MIT License](LICENSE). You may use, modify and distribute it, including commercially. Keep the copyright and permission notices with all copies or substantial portions of the software.
+
 ## How the icon happened
 
 The creator describes Niuma Memo as “built entirely with GPT 6.3.” The name 牛马 literally means “ox and horse,” Chinese shorthand for those of us working like beasts of burden. Here's a translation of the exchange behind the icon.

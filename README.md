@@ -36,6 +36,10 @@ v1.0 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/N
 
 [从源码构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [报告安全问题](SECURITY.md)
 
+## 开源许可
+
+牛马备忘录（包括已发布的 v1.0）采用 [MIT 许可证](LICENSE)。你可以自由使用、修改、分发和商用。复制或分发本软件或其实质性部分时，请保留版权声明和许可声明。
+
 ## 关于这枚图标
 
 按作者的说法，这是一款「完全基于 GPT 6.3 构建的牛马备忘录」。做图标时，我们有过这么一段对话。
