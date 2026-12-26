@@ -13,9 +13,11 @@ $run = Join-Path $root ('.checks\p-' + [guid]::NewGuid().ToString('N').Substring
 & (Join-Path $root 'test.ps1') -OutputDirectory $run
 $bin = Join-Path (Get-ChildItem -LiteralPath $run -Directory -Filter 'run-*').FullName 'app'
 
-# Package only the two files from the successful test run, never an active installation.
-$names = @('LightNote.exe','LightNote.exe.config')
+# Package only the listed files from the successful test run, never an active installation.
+$names = @('LightNote.exe','LightNote.exe.config','LICENSE.txt')
 $files = @($names | ForEach-Object { Join-Path $bin $_ })
+if ((Get-FileHash -LiteralPath (Join-Path $bin 'LICENSE.txt')).Hash -ne
+    (Get-FileHash -LiteralPath (Join-Path $root 'LICENSE')).Hash) { throw 'Build license differs from LICENSE.' }
 $zip = Join-Path $dest 'NiumaMemo-v1.0-Portable.zip'
 $msi = Join-Path $dest 'NiumaMemo-v1.0-Setup.msi'
 Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Optimal
@@ -23,7 +25,7 @@ Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Opt
 
 $unpacked = Join-Path $run 'portable'
 Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
-if (@(Get-ChildItem -LiteralPath $unpacked -Force).Count -ne 2) { throw 'Unexpected ZIP contents.' }
+if (@(Get-ChildItem -LiteralPath $unpacked -Force).Count -ne $names.Count) { throw 'Unexpected ZIP contents.' }
 foreach ($name in $names) {
     if ((Get-FileHash -LiteralPath (Join-Path $bin $name)).Hash -ne
         (Get-FileHash -LiteralPath (Join-Path $unpacked $name)).Hash) { throw "ZIP mismatch: $name" }

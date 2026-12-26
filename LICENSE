@@ -6,8 +6,6 @@ Copyright (c) 2026 Peng-weil
 1. 许可范围
 
 本许可适用于随附本许可的牛马备忘录源代码、程序、图标和文档（合称“本软件”）。
-本许可不改变此前已经授予的权利，包括已对 v1.0 授予的 MIT 许可。
-此前的授权不自动延伸至仅按本许可发布的新增或修改内容。
 
 2. 个人使用、修改和分享
 
@@ -36,10 +34,7 @@ English translation
 1. Scope
 
 This license covers the Niuma Memo source code, executables, icon and
-documentation distributed with it (the Software). It does not alter rights
-previously granted, including the MIT license granted for v1.0. Earlier
-grants do not automatically extend to additions or changes released only
-under this license.
+documentation distributed with it (the Software).
 
 2. Personal use, modification and sharing
 

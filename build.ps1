@@ -14,4 +14,5 @@ $taskArguments += @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -
 if ($LASTEXITCODE -ne 0) { throw '编译失败。' }
 $taskConfiguration = '<?xml version="1.0" encoding="utf-8"?><configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup></configuration>'
 [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'LightNote.exe.config'),$taskConfiguration,[System.Text.UTF8Encoding]::new($false))
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $OutputDirectory 'LICENSE.txt')
 Write-Output (Join-Path $OutputDirectory 'LightNote.exe')

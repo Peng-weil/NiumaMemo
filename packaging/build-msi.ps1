@@ -14,6 +14,7 @@ if ([IO.Path]::GetExtension($output) -ne '.msi') { throw 'Expected an .msi outpu
 if (Test-Path -LiteralPath $output) { throw "Output already exists: $output" }
 $exe = Get-Item -LiteralPath (Join-Path $bin 'LightNote.exe')
 $config = Get-Item -LiteralPath (Join-Path $bin 'LightNote.exe.config')
+$license = Get-Item -LiteralPath (Join-Path $bin 'LICENSE.txt')
 $icon = Get-Item -LiteralPath (Join-Path $bin 'LightNote.ico')
 if ($exe.VersionInfo.FileVersion -ne '1.0.0.0' -or $exe.VersionInfo.ProductName -ne '牛马备忘录') {
     throw 'This installer requires the Niuma Memo 1.0.0.0 build.'
@@ -46,8 +47,8 @@ $stage = Join-Path $parent ('msi-' + [guid]::NewGuid().ToString('N'))
 $package = Join-Path $stage 'setup.msi'
 $null = New-Item -ItemType Directory -Path $stage
 try {
-    # The cabinet contains only these two files, never the app's Data folder.
-    Copy-Item -LiteralPath $exe.FullName, $config.FullName -Destination $stage
+    # Never include the app's Data folder in the cabinet.
+    Copy-Item -LiteralPath $exe.FullName, $config.FullName, $license.FullName -Destination $stage
     @'
 .OPTION EXPLICIT
 .Set CabinetNameTemplate=app.cab
@@ -58,6 +59,7 @@ try {
 .Set CompressionType=MSZIP
 LightNote.exe AppExe
 LightNote.exe.config AppConfig
+LICENSE.txt AppLicense
 '@ | Set-Content -LiteralPath (Join-Path $stage 'app.ddf') -Encoding ascii
     Push-Location -LiteralPath $stage
     try {
@@ -139,12 +141,13 @@ s72|s72|l255|i4|S72|S20|I2|i4
 File|File
 AppExe|Program|LIGHTN~1.EXE¦LightNote.exe|$($exe.Length)|1.0.0.0||16896|1
 AppConfig|Program|LIGHTN~1.CON¦LightNote.exe.config|$($config.Length)|||16896|2
+AppLicense|Program|LICENSE.txt|$($license.Length)|||16896|3
 "@
         Import-MsiTable @'
 DiskId|LastSequence|DiskPrompt|Cabinet|VolumeLabel|Source
 i2|i4|L64|S255|S32|S72
 Media|DiskId
-1|2||#app.cab||
+1|3||#app.cab||
 '@
         Import-MsiTable @'
 Name|Data
