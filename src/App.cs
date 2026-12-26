@@ -131,7 +131,14 @@ namespace LightNote
             {
                 if (archiveOpen) return;
                 if (e.Button == Forms.MouseButtons.Left) App.Dispatcher.BeginInvoke(new Action(ToggleDesktop));
-                if (e.Button == Forms.MouseButtons.Right) App.Dispatcher.BeginInvoke(new Action(delegate { CreateTrayMenu().ShowAtCursor(); }));
+                if (e.Button == Forms.MouseButtons.Right)
+                {
+                    var click = Forms.Control.MousePosition;
+                    App.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (!archiveOpen && !Exiting) CreateTrayMenu().ShowForTray(click);
+                    }));
+                }
             };
         }
         public CompactMenu CreateTrayMenu()

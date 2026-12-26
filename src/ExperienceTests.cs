@@ -29,6 +29,46 @@ namespace LightNote
             return match;
         }
 
+        static bool CompactCommand(Button button)
+        {
+            var shell = ((StackPanel)button.Parent).Parent as Border;
+            var hover = button.Template.FindName("Hover", button) as Border;
+            return shell != null && shell.CornerRadius == new CornerRadius(4) &&
+                hover != null && hover.CornerRadius == new CornerRadius(2) &&
+                button.ActualHeight >= 24 && button.ActualHeight <= 28;
+        }
+
+        static void CheckTrayPlacement(FrameworkElement root, Button command, Action<bool, string> check)
+        {
+            var shell = (Border)((StackPanel)command.Parent).Parent;
+            var shadow = shell.Margin;
+            check(CompactCommand(command), "托盘边框和悬停高亮使用小圆角，保留可点击高度");
+            foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+            {
+                // Exercise the real menu dimensions at negative monitor coordinates.
+                var work = new Rect(-1920 / scale, -1080 / scale, 1920 / scale, 1020 / scale);
+                Func<double, double, Rect> surface = delegate(double x, double y)
+                {
+                    var origin = CompactMenu.TrayOrigin(new Point(x, y), work, root.RenderSize, shadow);
+                    return new Rect(origin.X + shadow.Left, origin.Y + shadow.Top, shell.ActualWidth, shell.ActualHeight);
+                };
+                double midX = work.Left + work.Width / 2, midY = work.Top + work.Height / 2;
+                var bottom = surface(midX, work.Bottom + 12);
+                var rightEdge = surface(work.Right - 8, work.Bottom + 15);
+                var top = surface(midX, work.Top - 18);
+                var right = surface(work.Right + 6, midY);
+                var left = surface(work.Left - 8, midY);
+                var overflow = surface(midX, midY);
+                var nearTop = surface(midX, work.Top + 30);
+                check(new[] { bottom, rightEdge, top, left, right, overflow, nearTop }.All(r => work.Contains(r)) &&
+                    Math.Abs(bottom.Left + bottom.Width / 2 - midX) <= 1 && Math.Abs(work.Bottom - bottom.Bottom - 2) <= 1 &&
+                    Math.Abs(work.Right - rightEdge.Right - 2) <= 1 && Math.Abs(top.Top - work.Top - 2) <= 1 &&
+                    Math.Abs(left.Left - work.Left - 2) <= 1 && Math.Abs(work.Right - right.Right - 2) <= 1 &&
+                    Math.Abs(midY - overflow.Bottom - 2) <= 1 && Math.Abs(nearTop.Top - work.Top - 32) <= 1,
+                    (scale * 100) + "% 缩放时托盘对齐可见面板，兼容四边任务栏、屏幕边界和隐藏图标区");
+            }
+        }
+
         static void Audit(string root, Action<bool, string> check)
         {
             var store = new NoteStore();
@@ -150,6 +190,7 @@ namespace LightNote
                     panel.Measure(new Size(tray.Width, Double.PositiveInfinity));
                     panel.Arrange(new Rect(panel.DesiredSize)); panel.UpdateLayout();
                     var commands = Visible<Button>(panel).ToList();
+                    CheckTrayPlacement(panel, commands.First(), check);
                     check(commands.Select(b => AutomationProperties.GetName(b)).SequenceEqual(
                         new[] { "添加任务", "笔记", "便签列表", "存档与同步", "显示便签", "退出" }) &&
                         commands.All(b => b.ActualWidth > 0 && b.ActualHeight >= 24),
@@ -157,7 +198,9 @@ namespace LightNote
                 }
                 finally { tray.Close(); }
 
-                window.OpenMenu(); click("智能识别");
+                window.OpenMenu(); layout();
+                check(CompactCommand(Named<Button>(view, "智能识别")), "便签菜单使用统一的紧凑边框和高亮");
+                click("智能识别");
                 var api = Named<PasswordBox>(view, "API Key");
                 api.Password = ModelClientTests.DraftKey;
                 check(Named<Button>(view, "测试连接").IsEnabled && !controller.Models.Configured,
@@ -204,7 +247,9 @@ namespace LightNote
                     window.TaskMenu(task, item.BeginEdit, delegate { }, Visible<CheckBox>(item).Single());
                     layout();
                 };
-                menu(first); click("编辑任务");
+                menu(first);
+                check(CompactCommand(Named<Button>(view, "编辑任务")), "任务菜单与托盘菜单的圆角一致");
+                click("编辑任务");
                 Visible<TextBox>(row(first)).Single().Text = "回复客户邮件";
                 window.CommitEditing(); layout();
                 check(store.PlannerTasks.Count == 2 && first.Text == "回复客户邮件" && row(first).Task == first,

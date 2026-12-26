@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Forms = System.Windows.Forms;
 
@@ -10,9 +11,9 @@ namespace LightNote
     public sealed class CompactMenu : SoftWindow
     {
         static CompactMenu current;
-        readonly StackPanel rows = new StackPanel { Margin = new Thickness(4) };
+        readonly StackPanel rows = Ui.MenuRows();
         Button first;
-        public CompactMenu()
+        public CompactMenu() : base(false, menu: true)
         {
             Title = "牛马备忘录 · 菜单"; Width = 202; SizeToContent = SizeToContent.Height; ShowInTaskbar = false; Topmost = true;
             PanelTheme.Surface(Shell); Shell.Child = rows;
@@ -34,7 +35,7 @@ namespace LightNote
         public void Add(string label, string icon, Action action, string shortcut = null)
         {
             Button button = Ui.Button("", label, delegate { Close(); Dispatcher.BeginInvoke(new Action(action)); });
-            PanelTheme.Compact(button); button.Height = 29; button.ToolTip = null;
+            PanelTheme.Compact(button); button.Height = 27; button.Padding = new Thickness(8, 1, 8, 1); button.ToolTip = null;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             Grid row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(23) }); row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -58,18 +59,58 @@ namespace LightNote
         public void ShowBy(FrameworkElement anchor)
         {
             Point point = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
-            Place(point.X, point.Y + 2, true);
+            Place(point.X, point.Y + 2, Anchor.Button);
         }
-        public void ShowAtPixels(double x, double y) { Place(x, y, false); }
-        void Place(double x, double y, bool alignRight)
+        enum Anchor { Pointer, Button, Tray }
+        public void ShowAtPixels(double x, double y) { Place(x, y, Anchor.Pointer); }
+        internal void ShowForTray(System.Drawing.Point click) { Place(click.X, click.Y, Anchor.Tray); }
+
+        // Use the visible border for alignment. The transparent window also includes the shadow.
+        internal static Point TrayOrigin(Point click, Rect work, Size window, Thickness shadow)
+        {
+            const double gap = 2;
+            double width = window.Width - shadow.Left - shadow.Right;
+            double height = window.Height - shadow.Top - shadow.Bottom;
+            double left = click.X - width / 2;
+            double top = click.Y - height - gap;
+            if (click.X < work.Left || click.X >= work.Right)
+            {
+                left = click.X < work.Left ? work.Left + gap : work.Right - width - gap;
+                top = click.Y - height / 2;
+            }
+            else if (top < work.Top + gap)
+            {
+                // Top taskbar, or a click near the top of the hidden-icons flyout.
+                top = click.Y + gap;
+            }
+            left = Math.Max(work.Left + gap, Math.Min(left, work.Right - width - gap));
+            top = Math.Max(work.Top + gap, Math.Min(top, work.Bottom - height - gap));
+            return new Point(left - shadow.Left, top - shadow.Top);
+        }
+
+        void Place(double x, double y, Anchor anchor)
         {
             if (current != null && current != this) current.Close(); current = this;
-            double scale; using (System.Drawing.Graphics graphics = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) scale = graphics.DpiX / 96.0;
-            System.Drawing.Rectangle work = Forms.Screen.FromPoint(new System.Drawing.Point((int)x, (int)y)).WorkingArea;
-            FrameworkElement root = (FrameworkElement)Content; root.Measure(new Size(Width, Double.PositiveInfinity)); double height = root.DesiredSize.Height;
-            double left = x / scale - (alignRight ? Width - Shell.Margin.Right : Shell.Margin.Left);
-            Left = Math.Max(work.Left / scale, Math.Min(left, work.Right / scale - Width));
-            Top = Math.Max(work.Top / scale, Math.Min(y / scale - Shell.Margin.Top, work.Bottom / scale - height));
+            var bounds = Forms.Screen.FromPoint(new System.Drawing.Point((int)x, (int)y)).WorkingArea;
+            var handle = new WindowInteropHelper(this).EnsureHandle();
+            var fromPixels = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
+            var click = fromPixels.Transform(new Point(x, y));
+            var work = new Rect(fromPixels.Transform(new Point(bounds.Left, bounds.Top)),
+                fromPixels.Transform(new Point(bounds.Right, bounds.Bottom)));
+            var root = (FrameworkElement)Content;
+            root.Measure(new Size(Width, Double.PositiveInfinity));
+            double height = root.DesiredSize.Height;
+            if (anchor == Anchor.Tray)
+            {
+                var point = TrayOrigin(click, work, new Size(Width, height), Shell.Margin);
+                Left = point.X; Top = point.Y;
+            }
+            else
+            {
+                double left = click.X - (anchor == Anchor.Button ? Width - Shell.Margin.Right : Shell.Margin.Left);
+                Left = Math.Max(work.Left, Math.Min(left, work.Right - Width));
+                Top = Math.Max(work.Top, Math.Min(click.Y - Shell.Margin.Top, work.Bottom - height));
+            }
             Show(); Activate(); if (first != null) first.Focus();
         }
     }

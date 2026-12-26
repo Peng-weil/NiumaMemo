@@ -16,7 +16,7 @@ namespace LightNote
 
         StackPanel CommandList()
         {
-            return new StackPanel { Margin = new Thickness(4) };
+            return Ui.MenuRows();
         }
 
         void Divide(StackPanel items)
@@ -47,7 +47,7 @@ namespace LightNote
             }
             Button command = Ui.Button("", text, delegate { CloseOverlay(false); action(); });
             command.Content = line; command.ToolTip = tip;
-            command.MinHeight = IsCompact ? 25 : 30; command.Padding = new Thickness(9, 1, 8, 1);
+            command.MinHeight = IsCompact ? 25 : 27; command.Padding = new Thickness(8, 1, 8, 1);
             command.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             if (selected) command.Background = Ui.Brush("#20828282");
             command.MouseEnter += delegate { if (IsActive && openCommands == items) command.Focus(); };
@@ -63,10 +63,10 @@ namespace LightNote
             doubleTab.Reset();
             overlay.Children.Clear(); overlay.Background = Brushes.Transparent; openCommands = items;
             var plate = new Border {
-                Width = width, Child = items, Background = Ui.Brush(palette.Paper), CornerRadius = new CornerRadius(8),
+                Width = width, Child = items, Background = Ui.Brush(palette.Paper), CornerRadius = new CornerRadius(Ui.MenuRadius),
                 BorderBrush = Ui.Brush(palette.Key == "dark" ? "#4A4A4B" : "#DADAD8"), BorderThickness = new Thickness(1),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Effect = new DropShadowEffect { Color = Color.FromRgb(0, 0, 0), ShadowDepth = 3, Direction = 270, BlurRadius = 13, Opacity = 0.19 }
+                Effect = new DropShadowEffect { Color = Color.FromRgb(0, 0, 0), ShadowDepth = 2, Direction = 270, BlurRadius = 10, Opacity = 0.16 }
             };
             double w = Layout.ActualWidth > 0 ? Layout.ActualWidth : Width - 2;
             double h = Layout.ActualHeight > 0 ? Layout.ActualHeight : Height - 2;
