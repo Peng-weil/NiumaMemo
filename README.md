@@ -36,7 +36,7 @@ v1.0 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/N
 
 [从源码构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [报告安全问题](SECURITY.md)
 
-个人可以自用、修改和免费分发，禁止商用。分发时请保留版权声明和[个人非商业许可](LICENSE)，修改版须标明已修改。此前已授予的许可不受影响。
+个人可以自用、修改和免费分发，禁止商用。分发时请保留版权声明和[个人非商业许可](LICENSE)，修改版须标明已修改。
 
 ## 关于这枚图标
 

@@ -38,7 +38,7 @@ Once configured, automatic recognition sends eligible new tasks, the reference d
 
 [Build and test](docs/BUILD.md) · [Report a bug](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [Security](SECURITY.md)
 
-Individuals may use, modify and redistribute the software free of charge for noncommercial purposes only. Keep the copyright notice and the [Personal Noncommercial License](LICENSE) with each copy and identify modified versions. Earlier license grants are unaffected.
+Individuals may use, modify and redistribute the software free of charge for noncommercial purposes only. Keep the copyright notice and the [Personal Noncommercial License](LICENSE) with each copy and identify modified versions.
 
 ## How the icon happened
 
