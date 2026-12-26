@@ -63,7 +63,7 @@ namespace LightNote
             hint = Ui.Text("", 11.5, palette.Muted); hint.IsHitTestVisible = false;
             hint.TextTrimming = TextTrimming.CharacterEllipsis;
             Field("API Key", secret, hint);
-            const string option = "添加任务后自动识别";
+            const string option = "自动识别任务和指令";
             autoRecognition = new CheckBox {
                 IsChecked = automatic, Height = 22, Cursor = Cursors.Hand, Margin = new Thickness(0, -2, 0, 2),
                 Foreground = Ui.Brush(palette.Accent), Background = Ui.Brush(palette.Paper),
@@ -75,7 +75,7 @@ namespace LightNote
             var notice = Ui.Text("", 11.5, palette.Muted);
             notice.TextWrapping = TextWrapping.Wrap; notice.LineHeight = 16;
             Action describe = delegate {
-                notice.Text = (Automatic ? "仅逐条发送新增任务和日期。" : "仅点 AI 时发送本条和日期。") +
+                notice.Text = (Automatic ? "提交时可发送本条任务或指令和日期。" : "仅点 AI 时发送本条和日期。") +
                     "识别和测试可能计费。\n测试只发「" + ModelClient.TestText + "」和 " +
                     ModelClient.TestDay.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "。";
             };

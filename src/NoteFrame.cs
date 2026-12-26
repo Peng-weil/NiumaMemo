@@ -17,6 +17,26 @@ namespace LightNote
     [Flags]
     internal enum FramePart { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8, Move = 16 }
 
+    // Only the caption shares a click with a drag. Once the pointer leaves the
+    // system drag rectangle it stays a drag, even if it returns to the origin.
+    internal struct CaptionPress
+    {
+        public bool Pending { get; private set; }
+        public void Begin() { Pending = true; }
+        public bool Wait(int dx, int dy, double scale)
+        {
+            if (Pending && (Math.Abs(dx) >= SystemParameters.MinimumHorizontalDragDistance * scale ||
+                Math.Abs(dy) >= SystemParameters.MinimumVerticalDragDistance * scale)) Pending = false;
+            return Pending;
+        }
+        public bool Finish(bool released)
+        {
+            bool click = Pending && released;
+            Pending = false;
+            return click;
+        }
+    }
+
     internal static class FrameMath
     {
         public static FramePart Hit(double x, double y, double width, double height)
@@ -97,6 +117,7 @@ namespace LightNote
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
         const uint NoZOrder = 0x0004, NoActivate = 0x0010, NoOwnerZOrder = 0x0200, NoSize = 0x0001;
         FramePart gesture;
+        CaptionPress captionPress;
         PixelPoint origin;
         PixelRect startBounds, lastBounds;
         PixelSize minimum, maximum;
@@ -127,7 +148,7 @@ namespace LightNote
             PreviewMouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
                 if (gesture == FramePart.None) return;
-                FollowPointer(); EndGesture(false); e.Handled = true;
+                FollowPointer(); EndGesture(false, true); e.Handled = true;
             };
             // Header and footer set their own cursor. The outer resize band
             // still needs precedence when the query was already handled below.
@@ -135,7 +156,7 @@ namespace LightNote
             {
                 var part = gesture != FramePart.None ? gesture : EdgeAt(Mouse.GetPosition(this), e.OriginalSource as DependencyObject);
                 if (part == FramePart.None) return;
-                e.Cursor = FrameMath.Shape(part); e.Handled = true;
+                e.Cursor = captionPress.Pending ? Cursors.Hand : FrameMath.Shape(part); e.Handled = true;
             }), true);
             LostMouseCapture += delegate { if (!IsMouseCaptured) EndGesture(false); };
             Deactivated += delegate { EndGesture(false); };
@@ -183,7 +204,7 @@ namespace LightNote
             return rect.Width > 0 && rect.Height > 0;
         }
 
-        void BeginGesture(FramePart part, MouseButtonEventArgs e)
+        void BeginGesture(FramePart part, MouseButtonEventArgs e, bool caption = false)
         {
             if (gesture != FramePart.None || Mouse.Captured != null || !IsVisible ||
                 e.LeftButton != MouseButtonState.Pressed || WindowState != WindowState.Normal ||
@@ -194,6 +215,7 @@ namespace LightNote
             maximum = new PixelSize((int)Math.Floor(MaxWidth * frameScale), (int)Math.Floor(MaxHeight * frameScale));
             lastBounds = startBounds;
             if (!Mouse.Capture(this, CaptureMode.Element)) return;
+            if (caption) captionPress.Begin();
             gesture = part; e.Handled = true; Mouse.UpdateCursor();
         }
 
@@ -201,7 +223,13 @@ namespace LightNote
         {
             PixelPoint now;
             if (adjusting || !GetCursorPos(out now)) return;
-            var bounds = FrameMath.Offset(startBounds, gesture, now.X - origin.X, now.Y - origin.Y, minimum, maximum);
+            int dx = now.X - origin.X, dy = now.Y - origin.Y;
+            if (captionPress.Pending)
+            {
+                if (captionPress.Wait(dx, dy, frameScale)) return;
+                Mouse.UpdateCursor();
+            }
+            var bounds = FrameMath.Offset(startBounds, gesture, dx, dy, minimum, maximum);
             if (lastBounds != bounds && ApplyFrame(bounds, gesture == FramePart.Move)) lastBounds = bounds;
         }
 
@@ -224,14 +252,21 @@ namespace LightNote
             if (safe != bounds) ApplyFrame(safe, true);
         }
 
-        void EndGesture(bool cancel)
+        void EndGesture(bool cancel, bool released = false)
         {
             if (gesture == FramePart.None) return;
-            if (cancel) ApplyFrame(startBounds, false);
-            else if (gesture == FramePart.Move) KeepReachable();
+            bool pending = captionPress.Pending;
+            bool rename = captionPress.Finish(released && !cancel);
+            if (!pending)
+            {
+                if (cancel) ApplyFrame(startBounds, false);
+                else if (gesture == FramePart.Move) KeepReachable();
+            }
             gesture = FramePart.None;
             if (IsMouseCaptured) ReleaseMouseCapture();
-            SaveGeometry(); Mouse.UpdateCursor();
+            if (!pending) SaveGeometry();
+            Mouse.UpdateCursor();
+            if (rename && IsVisible && IsActive && overlay.Visibility != Visibility.Visible) Rename();
         }
 
         void SaveGeometry()

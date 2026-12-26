@@ -272,7 +272,7 @@ namespace LightNote
                     rows.Count == 4 && rows["更新标题"].ProjectId == expected && rows["新增"].ProjectId == expected &&
                     rows["移到其他项目"].ProjectId == moved && rows["改为未分类"].ProjectId == null &&
                     drafts.Count == 2 && drafts[0].Text == "修改草稿" && drafts.All(d => d.ProjectId == expected) &&
-                    drafts[0].ProjectChosen == !keep && drafts[1].ProjectChosen &&
+                    drafts[0].ProjectChosen == !keep && drafts[1].ProjectChosen == keep &&
                     ArchiveDocument.Load(ArchiveFile.Read(path), "").Removed.Contains("p:" + id) == !keep,
                     (deletionFirst ? "存档删除" : "本机删除") + (rename ? "与项目改名" : "与新增关联") +
                     (keep ? "时保留原分类" : "时删除分类") + "，独立的任务移动和草稿修改均保留，只需选择一次");

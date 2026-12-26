@@ -48,7 +48,7 @@ namespace LightNote
             AutomationProperties.SetAutomationId(progress, "StageProgress");
             content.Children.Add(progress);
             bool compact = !stagesOpen && !finished && next != null;
-            string title = compact ? next.Text : next == null ? "阶段已完成" : "阶段";
+            string title = compact ? next.Text : next != null ? "阶段" : finished ? "阶段已完成" : "请勾选总任务";
             var text = Ui.Text(title, 12, p.Muted);
             text.TextTrimming = TextTrimming.CharacterEllipsis;
             if (compact) AutomationProperties.SetAutomationId(text, "CurrentStage");

@@ -287,6 +287,8 @@ namespace LightNote
             [DataMember(Name = "k", EmitDefaultValue = false)] public string Kind;
             [DataMember(Name = "n", EmitDefaultValue = false)] public int Count;
             [DataMember(Name = "f", EmitDefaultValue = false)] public int Flags;
+            // Left alignment is zero, so existing paragraph records need no migration.
+            [DataMember(Name = "a", EmitDefaultValue = false)] public TextAlignment Alignment;
         }
         const int Bold = 1, Italic = 2, Underline = 4, Strike = 8, Code = 16, Heading = 32, Regular = 64, Hidden = 128;
         const string Version = "1:";
@@ -344,12 +346,16 @@ namespace LightNote
             foreach (Mark mark in marks)
             {
                 if (mark == null) return null;
+                if (mark.Alignment != TextAlignment.Left &&
+                    (mark.Kind != "p" || !Enum.IsDefined(typeof(TextAlignment), mark.Alignment))) return null;
                 switch (mark.Kind)
                 {
                     case "p":
                         if (blocks == null) return null;
                         if (paragraphs++ > 0 && (index >= text.Length || text[index++] != '\n')) return null;
-                        paragraph = new Paragraph(); blocks.Add(paragraph); break;
+                        paragraph = new Paragraph();
+                        if (mark.Alignment != TextAlignment.Left) paragraph.TextAlignment = mark.Alignment;
+                        blocks.Add(paragraph); break;
                     case "ul":
                     case "ol":
                         if (blocks == null || lists.Count >= 64 || mark.Count < 0) return null;
@@ -405,7 +411,8 @@ namespace LightNote
                 if (p != null)
                 {
                     if (!first) plain.Append('\n'); first = false;
-                    marks.Add(new Mark { Kind = "p" }); CaptureInlines(p.Inlines, marks, plain, 0);
+                    marks.Add(new Mark { Kind = "p", Alignment = p.TextAlignment });
+                    CaptureInlines(p.Inlines, marks, plain, 0);
                 }
                 else if (list != null)
                 {

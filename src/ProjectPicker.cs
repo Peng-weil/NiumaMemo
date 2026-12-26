@@ -19,6 +19,9 @@ namespace LightNote
         readonly string noteId;
         readonly Action<string> choose;
         readonly Action cancel;
+        readonly Action<bool> group;
+        readonly Note note;
+        readonly Project pending;
         readonly StackPanel page = new StackPanel { Margin = new Thickness(10, 8, 10, 9) };
         readonly StackPanel list = new StackPanel();
         readonly Grid results = new Grid();
@@ -33,7 +36,8 @@ namespace LightNote
         string Danger { get { return palette.Key == "dark" ? "#FFAEA6" : "#AF403F"; } }
 
         public ProjectPicker(Controller controller, Palette palette, string selected, bool filtering,
-                             DateTime day, Action<string> choose, Action cancel, string noteId)
+                             DateTime day, Action<string> choose, Action cancel, string noteId, Action<bool> group = null,
+                             Project pending = null)
         {
             this.controller = controller;
             this.palette = palette;
@@ -41,6 +45,9 @@ namespace LightNote
             this.filtering = filtering;
             this.day = day;
             this.noteId = noteId;
+            note = controller.Store.Notes.FirstOrDefault(n => n.Id == noteId);
+            this.group = filtering && note != null ? group : null;
+            this.pending = !filtering && pending != null && Project.DefaultId(pending.Id) != null ? pending : null;
             this.choose = choose;
             this.cancel = cancel;
             MaxWidth = 286;
@@ -77,7 +84,8 @@ namespace LightNote
 
         internal void FitInto(double available)
         {
-            scroll.MaxHeight = Math.Min(210, 30 * Math.Max(1, Math.Floor((available - 132) / 30)));
+            double buttons = group == null ? 0 : 34;
+            scroll.MaxHeight = Math.Min(210 - buttons, 30 * Math.Max(1, Math.Floor((available - 132 - buttons) / 30)));
             scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         }
 
@@ -147,9 +155,39 @@ namespace LightNote
             return border;
         }
 
-        void ShowList(string reveal)
+        Grid Grouping()
         {
-            Header(filtering ? "筛选项目" : "选择项目", cancel, filtering);
+            var line = new Grid { Height = 30, Margin = new Thickness(5, 2, 2, 2) };
+            line.ColumnDefinitions.Add(new ColumnDefinition());
+            var label = Ui.Text("全部任务", 12, palette.Muted);
+            label.ToolTip = "切换到全部项目，选择列表分组方式";
+            line.Children.Add(label);
+            foreach (bool byProject in new[] { false, true })
+            {
+                bool picked = selected == null && note.GroupByProject == byProject && (byProject || !note.ManualDeadlineOrder);
+                string name = byProject ? "按项目" : "按时间";
+                var button = Ui.Button(name, name + "分组", delegate { group(byProject); });
+                button.ToolTip = byProject ? "按顶部项目顺序分组，左右拖动项目可排序" :
+                    "按今日、近期截止和长期任务分组，恢复按截止日期排序";
+                button.Padding = new Thickness(7, 1, 7, 1); button.Height = button.MinHeight = 24;
+                button.FontSize = 12; button.Foreground = Ui.Brush(picked ? palette.Paper : palette.Ink);
+                button.Background = picked ? Ui.Brush(palette.Accent) : Brushes.Transparent;
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65) });
+                At(line, button, byProject ? 2 : 1);
+            }
+            return line;
+        }
+
+        bool PendingAvailable()
+        {
+            return pending != null && !controller.Store.Projects.Any(p => p.Id == pending.Id ||
+                String.Equals(p.Name, pending.Name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        void ShowList(string reveal, bool changed = false)
+        {
+            Header(changed ? "项目已变更，请重选" : filtering ? "筛选项目" : "选择项目", cancel, filtering);
+            if (group != null) page.Children.Add(Grouping());
             // Keep the input alive when editing a result so returning preserves the query.
             page.Children.Add(searchField);
             page.Children.Add(results);
@@ -161,7 +199,9 @@ namespace LightNote
             page.Children.Add(add);
             list.Children.Clear();
             NoteStore store = controller.Store;
-            if (selected != null && !(filtering && selected == Project.Unclassified) && Project.Find(store, selected) == null)
+            bool offer = PendingAvailable();
+            if (selected != null && !(filtering && selected == Project.Unclassified) &&
+                (!offer || selected != pending.Id) && Project.Find(store, selected) == null)
                 selected = null;
             var counts = store.Projects.ToDictionary(p => p.Id, p => 0);
             int total = 0, unassigned = 0;
@@ -176,8 +216,9 @@ namespace LightNote
                 }
                 AddRow(null, "全部项目", null, total);
             }
+            if (offer) AddRow(pending, pending.Name, pending.Id, 0);
             AddRow(null, Ui.UnclassifiedName, filtering ? Project.Unclassified : null, unassigned);
-            foreach (Project project in store.Projects) AddRow(project, project.Name, project.Id, counts[project.Id]);
+            foreach (Project project in ProjectOrder.Ordered(note, store)) AddRow(project, project.Name, project.Id, counts[project.Id]);
             // The overlay is centered. Keep the search field still as matches come and go.
             scroll.Height = Math.Min(7, list.Children.Count) * 30;
             scroll.VerticalScrollBarVisibility = list.Children.Count * 30 > scroll.MaxHeight ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
@@ -197,11 +238,22 @@ namespace LightNote
         void AddRow(Project project, string name, string id, int count)
         {
             bool active = id == selected;
+            bool proposed = project != null && project == pending;
             var row = Row();
             row.Height = 30;
             row.Tag = name;
-            string description = name + (filtering ? "，未完成 " + count + " 项" : "") + (active ? "，已选" : "");
-            var button = Ui.Button("", description, delegate { SelectProject(id); });
+            string description = name + (proposed ? "，待创建" : filtering ? "，未完成 " + count + " 项" : "") + (active ? "，已选" : "");
+            // Keep the original row's identity and caption through editing and
+            // confirmation. Another note can rename or delete it at any point.
+            int color = project == null ? -1 : project.Color;
+            Func<bool> current = delegate
+            {
+                if (project == null || (proposed ? PendingAvailable() :
+                    Project.Find(controller.Store, id) == project && project.Name == name && project.Color == color)) return true;
+                search.Clear(); ShowList(null, true);
+                return false;
+            };
+            var button = Ui.Button("", description, delegate { if (current()) choose(id); });
             button.Tag = id;
             button.Padding = new Thickness(7, 0, 6, 0);
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -235,9 +287,19 @@ namespace LightNote
             button.Content = content;
             row.Children.Add(button);
             row.ColumnDefinitions[1].Width = new GridLength(32);
-            if (project != null)
+            if (proposed)
             {
-                var more = Ui.IconButton("more", "编辑项目 " + name, palette.Muted, delegate { Edit(project, project.Name, project.Color); });
+                row.ColumnDefinitions[1].Width = new GridLength(42);
+                var caption = Ui.Text("待创建", 11, palette.Muted);
+                caption.HorizontalAlignment = HorizontalAlignment.Center;
+                caption.IsHitTestVisible = false;
+                Grid.SetColumnSpan(button, 2);
+                button.Padding = new Thickness(7, 0, 42, 0);
+                At(row, caption, 1);
+            }
+            else if (project != null)
+            {
+                var more = Ui.IconButton("more", "编辑项目 " + name, palette.Muted, delegate { Edit(project, name, color, current); });
                 more.ToolTip = "编辑项目 · 名称和颜色用于所有便签";
                 more.Height = 30;
                 At(row, more, 1);
@@ -250,7 +312,7 @@ namespace LightNote
                 else if (e.Key == Key.Up) FocusRow(index - 1);
                 else if (e.Key == Key.Home) FocusRow(0);
                 else if (e.Key == Key.End) FocusRow(visible.Count - 1);
-                else if (e.Key == Key.F2 && project != null) Edit(project, project.Name, project.Color);
+                else if (e.Key == Key.F2 && project != null && !proposed) Edit(project, name, color, current);
                 else return;
                 e.Handled = true;
             };
@@ -285,18 +347,11 @@ namespace LightNote
                     string term = search.Text.Trim();
                     Button best = term.Length == 0 ? visible.FirstOrDefault(b => (string)b.Tag == selected)
                         : visible.FirstOrDefault(b => String.Equals(((Grid)b.Parent).Tag as string, term, StringComparison.CurrentCultureIgnoreCase));
-                    SelectProject((string)(best ?? visible[0]).Tag);
+                    (best ?? visible[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
             }
             else return;
             e.Handled = true;
-        }
-
-        void SelectProject(string id)
-        {
-            // A second note may have removed this project while the picker was open.
-            if (Project.DefaultId(id) != null && Project.Find(controller.Store, id) == null) ShowList(null);
-            else choose(id);
         }
 
         void FocusRow(int index)
@@ -318,9 +373,10 @@ namespace LightNote
             return button;
         }
 
-        void Edit(Project project, string name, int color)
+        void Edit(Project project, string name, int color, Func<bool> current = null)
         {
             bool creating = project == null;
+            if (!creating && !current()) return;
             Action back = delegate { ShowList(creating ? null : project.Id); };
             Header(creating ? "新建项目" : "编辑项目", back);
             var input = Ui.Input("项目名称", name, 13, palette.Ink);
@@ -362,7 +418,8 @@ namespace LightNote
                 try
                 {
                     if (creating) created = controller.Tasks.CreateProject(input.Text.Trim(), color);
-                    else controller.Tasks.EditProject(project, input.Text.Trim(), color);
+                    else if (current()) controller.Tasks.EditProject(project, input.Text.Trim(), color);
+                    else return;
                 }
                 catch (ArgumentException ex)
                 {
@@ -380,7 +437,7 @@ namespace LightNote
             var footer = Row();
             if (!creating)
             {
-                Button remove = ActionButton("删除项目", delegate { ConfirmRemoval(project, input.Text, color); }, false);
+                Button remove = ActionButton("删除项目", delegate { ConfirmRemoval(project, input.Text, color, current); }, false);
                 remove.HorizontalAlignment = HorizontalAlignment.Left;
                 remove.Foreground = Ui.Brush(Danger);
                 remove.Padding = new Thickness(6, 3, 6, 3);
@@ -394,16 +451,17 @@ namespace LightNote
             FocusWhenReady(input);
         }
 
-        void ConfirmRemoval(Project project, string name, int color)
+        void ConfirmRemoval(Project project, string name, int color, Func<bool> current)
         {
-            Action back = delegate { Edit(project, name, color); };
+            if (!current()) return;
+            Action back = delegate { Edit(project, name, color, current); };
             Header("删除项目？", back);
             var prompt = Ui.Text(project.Name, 14, palette.Ink);
             prompt.TextTrimming = TextTrimming.CharacterEllipsis;
             prompt.ToolTip = project.Name;
             prompt.Margin = new Thickness(5, 7, 5, 2);
             page.Children.Add(prompt);
-            var message = Ui.Text("所有便签中的相关任务都会移至「未分类」。", 12, palette.Muted);
+            var message = Ui.Text("所有便签中的相关任务和草稿都会保留，移至「未分类」。", 12, palette.Muted);
             message.TextWrapping = TextWrapping.Wrap;
             message.Margin = new Thickness(5, 3, 5, 16);
             page.Children.Add(message);
@@ -412,6 +470,7 @@ namespace LightNote
             actions.Children.Add(stop);
             Button remove = ActionButton("确认删除", delegate
             {
+                if (!current()) return;
                 controller.Tasks.RemoveProject(project);
                 search.Clear();
                 ShowList(null);

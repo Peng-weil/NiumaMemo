@@ -154,8 +154,11 @@ namespace LightNote
                 "拒绝没有年份依据的过期日期，原文明示的过去日期仍可保留");
             offline.Reply = offline.Reply.Replace("2026-06-15", "2027-06-15");
             result = Analyze(client, "6月15日前不得提交材料");
-            check(result.Title == "6月15日前不得提交材料" && result.DueOn == "2027-06-15",
-                "模型不能把带否定或限制条件的原文改成另一项任务");
+            check(result.Title == "6月15日前不得提交材料" && result.DueOn == null,
+                "禁止提前提交的要求保留在正文，不把开始条件误设为截止");
+            result = Analyze(client, "6月15日前提交材料，不得漏签");
+            check(result.Title == "6月15日前提交材料，不得漏签" && result.DueOn == "2027-06-15",
+                "明确的截止日期有效，模型不能删除否定要求");
         }
 
         public static void Run(string root, Action<bool, string> check)

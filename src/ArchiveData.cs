@@ -79,6 +79,16 @@ namespace LightNote
             return new ArchiveContents { Notes = store.Notes.Select(ArchiveNote.Capture).ToList(),
                 Tasks = store.PlannerTasks, Projects = store.Projects };
         }
+        // Compare old checkpoints, local tasks and incoming tasks in the same
+        // representation. Keep the original bytes for revision checks and backups.
+        internal ArchiveContents ForMerge()
+        {
+            if (!Tasks.Any(t => t.Tags == null && !String.IsNullOrEmpty(t.DateLabel) &&
+                !String.IsNullOrEmpty(t.OriginalText))) return this;
+            var copy = new ArchiveContents { Notes = Notes, Projects = Projects, Tasks = ArchiveJson.Copy(Tasks) };
+            foreach (var task in copy.Tasks) MemoTag.Upgrade(task);
+            return copy;
+        }
         internal bool InitialBlank
         {
             get
@@ -96,6 +106,7 @@ namespace LightNote
             var old = store.Notes.ToDictionary(n => n.Id);
             var data = ArchiveJson.Copy(this);
             store.PlannerTasks = data.Tasks; store.Projects = data.Projects;
+            foreach (var task in store.PlannerTasks) MemoTag.Upgrade(task);
             store.Notes = data.Notes.Select(n => n.Build(old.ContainsKey(n.Id) ? old[n.Id] : null, store)).ToList();
             if (ArchiveContents.Capture(original).InitialBlank && store.DesktopNotes.Any() && !old.ContainsKey(store.DesktopNotes.First().Id))
             {
@@ -146,12 +157,13 @@ namespace LightNote
                 Need(n.Title != null && n.Markdown != null && n.Drafts != null && n.Drafts.Count > 0 &&
                     (String.IsNullOrEmpty(n.JournalDate) || Day(n.JournalDate)));
                 foreach (var d in n.Drafts)
-                    Need(d != null && d.Text != null && (d.ProjectId == null || projects.Contains(d.ProjectId)) &&
+                    Need(d != null && d.Text != null && MemoTag.Valid(d.Tags) && (d.ProjectId == null || projects.Contains(d.ProjectId)) &&
+                        (d.OverrideForProject == null || (d.ProjectChosen && d.OverrideForProject.Length <= 3000)) &&
                         (d.DueOn == null || Day(d.DueOn)) && (d.Repeat == null || (d.DueOn == null && Planner.IsRepeat(d.Repeat))));
             }
             foreach (var t in Tasks)
             {
-                Need(owners.Contains(t.NoteId) && (t.ProjectId == null || projects.Contains(t.ProjectId)) &&
+                Need(owners.Contains(t.NoteId) && MemoTag.Valid(t.Tags) && (t.ProjectId == null || projects.Contains(t.ProjectId)) &&
                     t.Text != null && Day(t.CreatedOn) && (t.DueOn == null || Day(t.DueOn)) &&
                     (t.Repeat == null || (t.DueOn == null && !t.HasStages && Planner.IsRepeat(t.Repeat))) &&
                     (t.CompletedOn == null || Day(t.CompletedOn)) && (!t.Done || t.CompletedOn != null) &&
@@ -213,7 +225,7 @@ namespace LightNote
             try { file = ArchiveJson.Read<ArchiveDocument>(raw); }
             catch (SerializationException ex) { throw new InvalidDataException("无法读取存档内容，请检查文件是否完整。", ex); }
             ArchiveContents.Need(file != null && file.Data != null && file.Previous != null && file.Removed != null);
-            if (file.Format != 1) throw new InvalidDataException("此版本无法读取该存档，请检查软件版本。");
+            if (file.Format != 1 && file.Format != 2) throw new InvalidDataException("此版本无法读取该存档，请检查软件版本。");
             Guid id;
             ArchiveContents.Need(Guid.TryParseExact(file.Id, "N", out id) && Guid.TryParseExact(file.Head, "N", out id) &&
                 !file.Previous.Contains(file.Head) && file.Previous.All(x => Guid.TryParseExact(x, "N", out id)));

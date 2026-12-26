@@ -150,6 +150,7 @@ namespace LightNote
             Grid.SetColumn(defaultStatus, 1); buttons.Children.Add(defaultStatus);
             Grid.SetRow(buttons, 2); Layout.Children.Add(buttons); ready = true; UpdatePreview();
             Activated += delegate { UpdatePreview(); };
+            Loaded += delegate { fonts.Focus(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape && !fonts.IsDropDownOpen) { Close(); e.Handled = true; } };
         }
         static TextBlock Label(string value) { return Ui.Text(value, 12, PanelTheme.Ink); }

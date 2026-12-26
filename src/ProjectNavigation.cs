@@ -42,7 +42,8 @@ namespace LightNote
 
         void UpdateProjectStrip()
         {
-            projects.Visibility = Note.View == "tasks" && controller.Store.Projects.Count != 0
+            // Keep the existing sort control reachable after dragging a date, even without projects.
+            projects.Visibility = Note.View == "tasks" && (controller.Store.Projects.Count != 0 || Note.ManualDeadlineOrder)
                 ? Visibility.Visible : Visibility.Collapsed;
         }
         public void RefreshPlanner()
@@ -50,6 +51,7 @@ namespace LightNote
             UpdateProjectStrip();
             projects.Refresh(); composer.UpdateProjects(); board.Refresh(selectedDay);
             RefreshTaskStatus();
+            if (planEditor != null) planEditor.RefreshProject();
         }
         internal void RefreshTaskStatus()
         {
@@ -73,15 +75,28 @@ namespace LightNote
             if (id != null && id != Project.Unclassified && Project.Find(controller.Store, id) == null) return;
             Note.ProjectFilter = id; DismissNotice(); RefreshPlanner(); controller.Changed(); FocusComposer();
         }
-        public void PickProject(string selected, bool filtering, Action<string> choose, IInputElement back)
+        internal void MoveProject(string from, string to)
+        {
+            board.CommitEditing();
+            if (!ProjectOrder.Move(Note, controller.Store, from, to)) return;
+            RefreshPlanner(); board.ScrollToTop(); controller.Changed(); FocusComposer();
+        }
+        public void PickProject(string selected, bool filtering, Action<string> choose, IInputElement back, Project pending = null)
         {
             var picker = new ProjectPicker(controller, palette, selected, filtering, selectedDay, delegate(string id)
             {
                 CloseOverlay(true);
-                if (id != null && id != Project.Unclassified && Project.Find(controller.Store, id) == null)
+                if (id != null && id != Project.Unclassified && Project.Find(controller.Store, id) == null &&
+                    (pending == null || id != pending.Id))
                 { Notice("项目已移除，请重新选择"); return; }
                 choose(id);
-            }, delegate { CloseOverlay(true); }, Note.Id);
+            }, delegate { CloseOverlay(true); }, Note.Id, filtering ? (Action<bool>)(byProject =>
+            {
+                CloseOverlay(false);
+                Note.GroupByProject = byProject;
+                if (!byProject) Note.ManualDeadlineOrder = false;
+                FilterProjects(null);
+            }) : null, pending);
             ShowOverlay(picker, 286, back);
         }
         string ProjectName(string id)
@@ -94,11 +109,8 @@ namespace LightNote
             PickProject(task.ProjectId, false, delegate(string id)
             {
                 controller.Tasks.SetProject(task, id);
-                if (!Project.Matches(Note.ProjectFilter, id))
-                {
-                    Notice("已移至「" + ProjectName(id) + "」");
-                    FocusComposer();
-                }
+                RevealProject(task);
+                Notice("已移至「" + ProjectName(id) + "」");
             }, back);
         }
     }

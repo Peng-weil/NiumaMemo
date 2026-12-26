@@ -16,12 +16,12 @@ namespace LightNote
         {
             public TaskDraft Draft;
             public TextBox Input;
-            public TextBlock Hint;
+            public TextBlock Hint, ActionHint;
             public Button Date, Repeat, Add, Remove, ProjectButton;
             public Border Plate;
             public Grid Suggestion;
-            public Button ProposedDate, Dismiss, Analyze;
-            public Border Milestone;
+            public Button ProposedDate, Dismiss, Analyze, UseWritten;
+            public Button TagButton;
             public TaskInsight Model, Preview;
             public DateTime ReferenceDay;
             public RecognitionRequest Pending;
@@ -34,6 +34,7 @@ namespace LightNote
         readonly Button saveAll, collapse;
         readonly StackPanel actions;
         readonly ScrollViewer scroll;
+        PlannerTask lastAdded;
         internal bool BlankInput { get { return rows.Count == 1 && IsEmpty(rows[0].Draft); } }
         public TaskComposer(Controller controller, NoteWindow owner)
         {
@@ -82,6 +83,7 @@ namespace LightNote
 
         void AddField(TaskDraft draft)
         {
+            draft.Track();
             DraftRow row = new DraftRow { Draft = draft };
             int index = rows.Count + 1;
             Grid grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -90,7 +92,8 @@ namespace LightNote
             row.Input = Ui.Input("新增任务 " + index, draft.Text, 14, "#344735");
             row.Input.VerticalContentAlignment = VerticalAlignment.Center;
             field.Children.Add(row.Input);
-            row.Hint = Ui.Text(owner.Note.Drafts.Count == 1 ? "写下任务，回车添加" : "任务 " + index, 13, "#737D73");
+            row.Hint = Ui.Text(owner.Note.Drafts.Count == 1 ? "写任务或指令，回车确认" : "任务 " + index, 13, "#737D73");
+            AutomationProperties.SetHelpText(row.Input, "可以直接写任务，也能输入「新建一个设计项目，明天交初稿」或「把交初稿改到周五」。");
             row.Hint.TextTrimming = TextTrimming.CharacterEllipsis;
             row.Hint.IsHitTestVisible = false; field.Children.Add(row.Hint);
             row.Input.TextChanged += delegate
@@ -100,11 +103,23 @@ namespace LightNote
                 draft.Track();
                 Cancel(row); row.Model = null;
                 draft.SkipRecognition = draft.PreviewAttempted = false;
-                if (String.IsNullOrWhiteSpace(draft.Text)) draft.NoAutoDate = false;
+                if (String.IsNullOrWhiteSpace(draft.Text))
+                {
+                    draft.NoAutoDate = false; draft.Tags = null; draft.OverrideForProject = null;
+                    if (!wasEmpty) { draft.ProjectId = null; draft.ProjectChosen = false; }
+                }
+                else if (draft.OverrideForProject != null)
+                {
+                    // The typed name can be a short form of the saved project
+                    // name. Compare the resolved destination, not just the text.
+                    var route = InputWorkflow.Read(draft, controller.Store, null);
+                    if (route.RoutesTask ? !route.ProjectOverridden :
+                        draft.Text.IndexOf(draft.OverrideForProject, StringComparison.OrdinalIgnoreCase) < 0)
+                        draft.OverrideForProject = null;
+                }
                 if (!draft.ProjectChosen && wasEmpty != String.IsNullOrWhiteSpace(draft.Text))
                 {
                     draft.ProjectId = wasEmpty ? Project.DefaultId(owner.Note.ProjectFilter) : null;
-                    ShowProject(row);
                 }
                 RefreshInsight(row); UpdateRow(row); controller.Changed();
             };
@@ -147,12 +162,7 @@ namespace LightNote
             grid.Children.Add(field);
             row.ProjectButton = Ui.Button("", "设置项目 " + index, delegate
             {
-                owner.PickProject(EffectiveProject(draft), false, delegate(string id)
-                {
-                    draft.ProjectId = id;
-                    draft.ProjectChosen = true;
-                    ShowProject(row); UpdateRow(row); controller.Changed();
-                }, row.Input);
+                PickDraftProject(row);
             });
             row.Date = Ui.Button("", "设置截止日期 " + index, delegate { ChooseDate(row); });
             row.Repeat = Ui.Button("", "设置重复 " + index, delegate
@@ -188,6 +198,13 @@ namespace LightNote
             Grid.SetColumn(row.Analyze, 4); grid.Children.Add(row.Analyze);
             row.Plate = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(8, 4, 4, 4), MinHeight = 34, Margin = new Thickness(0, 0, 0, 3), Child = rowContent };
             row.Plate.IsKeyboardFocusWithinChanged += delegate { UpdateRow(row); };
+            // The date and project preview may appear after WPF scrolled just the caret into view.
+            row.Plate.SizeChanged += delegate(object sender, SizeChangedEventArgs e)
+            {
+                if (e.HeightChanged && row.Input.IsKeyboardFocused && e.NewSize.Height > e.PreviousSize.Height)
+                    RevealDraft(row);
+            };
+            row.Input.GotKeyboardFocus += delegate { RevealDraft(row); };
             drafts.Children.Add(row.Plate); rows.Add(row);
         }
 
@@ -199,23 +216,32 @@ namespace LightNote
             return draft.ProjectChosen || draft.ProjectId != null || !String.IsNullOrWhiteSpace(draft.Text)
                 ? draft.ProjectId : Project.DefaultId(owner.Note.ProjectFilter);
         }
-        void ShowProject(DraftRow row)
+        void ShowProject(DraftRow row, InputWorkflow flow)
         {
             var p = Palette.Get(owner.Note.Theme);
-            var project = Project.Find(controller.Store, EffectiveProject(row.Draft));
+            bool routed = flow.Error == null && (flow.RoutesTask || (flow.Intent != null && flow.Intent.Action == "project"));
+            var project = routed ? flow.Destination : Project.Find(controller.Store, EffectiveProject(row.Draft));
             string name = project == null ? "未分类" : project.Name;
-            row.ProjectButton.Content = Ui.ProjectLabel(project, p, 63, row.Draft.ProjectChosen || (owner.Note.ProjectFilter != null && project == null) ? "未分类" : "项目 ▾", false);
-            row.ProjectButton.ToolTip = controller.Store.Projects.Count == 0 ?
-                "新建项目 · Ctrl+P 管理项目" : "更改本条任务的项目 · 当前" + name;
+            row.ProjectButton.Content = Ui.ProjectLabel(project, p, 63, row.Draft.ProjectChosen ||
+                (owner.Note.ProjectFilter != null && project == null) ? "未分类" : "项目 ▾", false);
+            row.ProjectButton.IsEnabled = !routed || flow.RoutesTask;
+            ToolTipService.SetShowOnDisabled(row.ProjectButton, true);
+            row.ProjectButton.ToolTip = !row.ProjectButton.IsEnabled ? flow.Caption + " · 回车确认" :
+                routed && flow.CreatesProject ? "回车新建「" + name + "」并添加任务 · 点击更改归属" :
+                "当前归属 · " + name + " · 点击更改项目";
+            AutomationProperties.SetHelpText(row.ProjectButton, row.ProjectButton.ToolTip.ToString());
         }
         public void UpdateProjects()
         {
-            foreach (var row in rows) ShowProject(row);
+            RefreshRoutes();
         }
         void UpdateRow(DraftRow row)
         {
             Palette p = Palette.Get(owner.Note.Theme);
             row.Hint.Visibility = row.Draft.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            row.Input.ToolTip = row.Draft.Text.Length == 0 && !row.Input.IsKeyboardFocused ?
+                "试试「新建一个设计项目，明天交初稿」\n接着说「把刚才那条改到下周五」" : null;
+            ToolTipService.SetPlacement(row.Input, System.Windows.Controls.Primitives.PlacementMode.Top);
             row.Add.IsEnabled = !String.IsNullOrWhiteSpace(row.Draft.Text);
             bool removable = owner.Note.Drafts.Count > 1 && !row.Add.IsEnabled;
             row.Add.Visibility = removable ? Visibility.Collapsed : Visibility.Visible;
@@ -234,7 +260,6 @@ namespace LightNote
             saveAll.Foreground = Ui.Brush(p.Paper); saveAll.Background = Ui.Brush(p.Accent); collapse.Foreground = Ui.Brush(p.Muted);
             foreach (DraftRow row in rows)
             {
-                ShowProject(row);
                 row.Plate.Background = Ui.Brush(p.Key == "dark" ? "#272729" : "#FFFFFF");
                 row.Input.Foreground = Ui.Brush(p.Ink); row.Input.FontFamily = new FontFamily(owner.Note.Font + ", Microsoft YaHei UI");
                 row.Input.FontSize = Math.Max(13, Math.Min(18, owner.Note.FontSize - 1));
@@ -244,15 +269,25 @@ namespace LightNote
                 row.Remove.Content = Ui.Glyph("close", p.Muted, 15);
                 DateTime date; bool hasDate = Planner.TryDate(row.Draft.DueOn, owner.SelectedDay, out date);
                 row.Date.Content = hasDate ? (object)WorkDates.Caption(date, owner.SelectedDay) : Ui.Glyph("calendar", p.Muted, 15);
-                row.Date.ToolTip = hasDate ? "截止 " + Planner.DateKey(date) : "设置截止日期";
+                row.Date.ToolTip = hasDate ? "截止日期 " + Planner.DateKey(date) : "设置截止日期";
                 row.Repeat.Content = row.Draft.Repeat == null ? (object)Ui.Glyph("repeat", p.Muted, 15) : WorkDates.RuleLabel(row.Draft.Repeat);
                 row.Repeat.ToolTip = row.Draft.Repeat == null ? "按天或工作日重复" : "修改重复方式";
                 row.Repeat.Visibility = hasDate ? Visibility.Collapsed : Visibility.Visible;
                 row.Date.Visibility = row.Draft.Repeat == null ? Visibility.Visible : Visibility.Collapsed;
-                RefreshInsight(row); UpdateRow(row);
+                UpdateRow(row);
             }
+            RefreshRoutes();
         }
 
+        void RevealDraft(DraftRow row)
+        {
+            if (rows.Count < 2) return;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(delegate
+            {
+                if (row.Input.IsKeyboardFocused && row.Plate.IsVisible && row.Plate.ActualHeight <= scroll.ViewportHeight)
+                    row.Plate.BringIntoView();
+            }));
+        }
         public void FocusFirst() { FocusRow(0); }
         internal void FocusRow(int index)
         {
@@ -300,7 +335,7 @@ namespace LightNote
             {
                 DraftRow item = rows[i];
                 int n = i + 1;
-                item.Hint.Text = rows.Count == 1 ? "写下任务，回车添加" : "任务 " + n;
+                item.Hint.Text = rows.Count == 1 ? "写任务或指令，回车确认" : "任务 " + n;
                 item.Add.ToolTip = rows.Count == 1 ? "添加任务 · Enter" : "只添加这一条";
                 AutomationProperties.SetName(item.Input, "新增任务 " + n);
                 AutomationProperties.SetName(item.ProjectButton, "设置项目 " + n);
@@ -309,6 +344,8 @@ namespace LightNote
                 AutomationProperties.SetName(item.Add, "添加任务 " + n);
                 AutomationProperties.SetName(item.Remove, "移除空行 " + n);
                 AutomationProperties.SetName(item.ProposedDate, "调整识别日期 " + n);
+                AutomationProperties.SetName(item.TagButton, "编辑草稿标签 " + n);
+                AutomationProperties.SetName(item.UseWritten, "按文字选择项目 " + n);
                 AutomationProperties.SetName(item.Analyze, "AI 识别 " + n);
                 AutomationProperties.SetName(item.Dismiss, "保留原文 " + n);
                 UpdateRow(item);
@@ -334,18 +371,17 @@ namespace LightNote
             Submit(selected, true);
         }
 
-        SubmittedTask Snapshot(DraftRow row, DateTime reference)
+        SubmittedTask Snapshot(DraftRow row, DateTime reference, InputWorkflow flow)
         {
             // Never retain an input control or the mutable draft used for the next task.
             var d = row.Draft;
-            var input = new TaskDraft { CommitId = d.CommitId, Text = d.Text, DueOn = d.DueOn, NoAutoDate = d.NoAutoDate,
-                SkipRecognition = d.SkipRecognition, ProjectId = d.ProjectId, ProjectChosen = d.ProjectChosen, Repeat = d.Repeat };
+            var input = flow.Source(d);
             bool sameDay = row.ReferenceDay == reference;
             var preview = sameDay ? row.Model : null;
             return new SubmittedTask {
                 Source = input, ReferenceDay = reference, Request = sameDay ? row.Pending : null,
                 Prepared = TaskRecognition.Prepare(input, reference, preview),
-                Automatic = preview == null && !d.PreviewAttempted && !input.SkipRecognition &&
+                Automatic = d.Tags == null && preview == null && !d.PreviewAttempted && !input.SkipRecognition &&
                     input.Repeat == null && input.Text.Length <= 3000
             };
         }
@@ -353,8 +389,29 @@ namespace LightNote
         void Submit(IList<DraftRow> selected, bool all)
         {
             var reference = ReferenceDay;
-            var inputs = selected.Select(row => Snapshot(row, reference)).ToList();
-            var added = controller.Tasks.Add(inputs.Select(i => i.Prepared), owner.SelectedDay, owner.Note.Id);
+            var inputs = new List<SubmittedTask>();
+            var projects = new List<Project>();
+            List<PlannerTask> added;
+            var routes = Routes();
+            try
+            {
+                foreach (var row in selected)
+                {
+                    var flow = routes[row];
+                    if (selected.Count == 1 && StartCommand(row, flow)) return;
+                    if (flow.Error != null) throw new ArgumentException(flow.Error);
+                    if (!flow.AddsTask) throw new ArgumentException("请用这一行右侧的按钮单独执行指令");
+                    if (selected.Count > 1 && flow.Intent == null && !row.Draft.SkipRecognition &&
+                        InputWorkflow.MayNeedModel(row.Draft.Text) && AskForIntent(row)) return;
+                    if (flow.Proposed != null && !projects.Contains(flow.Proposed)) projects.Add(flow.Proposed);
+                    if (flow.Project != null && !controller.Store.Projects.Contains(flow.Project) &&
+                        !selected.Any(r => routes[r].Proposed == flow.Project))
+                        throw new ArgumentException("「" + flow.Project.Name + "」尚未创建，请一起添加或先提交建项目的那一行");
+                    inputs.Add(Snapshot(row, reference, flow));
+                }
+                added = controller.Tasks.Add(inputs.Select(i => i.Prepared), owner.SelectedDay, owner.Note.Id, projects);
+            }
+            catch (ArgumentException e) { owner.Notice(e.Message); return; }
             for (int i = 0; i < selected.Count; i++)
             {
                 if (inputs[i].Request == null) continue;
@@ -365,9 +422,9 @@ namespace LightNote
             {
                 DraftRow row = selected[0];
                 Cancel(row); row.Model = null;
-                row.Draft.DueOn = null; row.Draft.Repeat = null;
+                row.Draft.DueOn = null; row.Draft.Repeat = null; row.Draft.Tags = null;
                 row.Draft.NoAutoDate = row.Draft.SkipRecognition = row.Draft.PreviewAttempted = false;
-                row.Draft.ProjectId = null; row.Draft.ProjectChosen = false;
+                row.Draft.ProjectId = null; row.Draft.ProjectChosen = false; row.Draft.OverrideForProject = null;
                 row.Input.Clear(); row.Input.IsUndoEnabled = false; row.Input.IsUndoEnabled = true;
                 ApplyAppearance(); controller.Changed(); row.Input.Focus();
             }
@@ -378,8 +435,9 @@ namespace LightNote
                 else owner.Note.Drafts.RemoveAt(index);
                 Rebuild(); controller.Changed(); FocusRow(Math.Min(index, rows.Count - 1));
             }
+            lastAdded = added.Count == 1 ? added[0] : null;
+            owner.AfterAdd(added, projects, inputs.Any(i => i.Source.ProjectChosen));
             controller.AfterSubmission(added, inputs);
-            owner.AfterAdd(added);
         }
     }
 }

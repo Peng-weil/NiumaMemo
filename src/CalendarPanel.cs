@@ -17,6 +17,7 @@ namespace LightNote
         readonly Note owner;
         readonly Palette colors;
         readonly bool deadline;
+        readonly DateTime reference;
         readonly Action<DateTime?> choose;
         readonly Grid dates = new Grid();
         readonly Button monthLabel, previous, next;
@@ -32,14 +33,20 @@ namespace LightNote
             : this(store, colors, initial, title, canClear, choose, close, true) { }
 
         public CalendarPanel(NoteStore store, Palette colors, DateTime initial, string title, bool canClear,
-                             Action<DateTime?> choose, Action close, bool hasSelection, Note owner = null)
+                             Action<DateTime?> choose, Action close, bool hasSelection, Note owner = null,
+                             DateTime? schedulingDay = null)
         {
             this.store = store;
             this.owner = owner;
             this.colors = colors;
             this.choose = choose;
             deadline = canClear;
+            // Use the same day as task recognition for shortcuts, preview and
+            // submit. The top-level calendar always navigates from real today.
+            reference = deadline && schedulingDay.HasValue ? schedulingDay.Value.Date : DateTime.Today;
+            bool relative = reference != DateTime.Today;
             selected = hasSelection ? initial.Date : (DateTime?)null;
+            // A month-only deadline opens that month without selecting a day.
             month = FirstOfMonth(initial);
             Margin = new Thickness(12, 6, 12, 8);
             Height = 338;
@@ -51,14 +58,21 @@ namespace LightNote
             TextBlock name = Ui.Text(title, 14, colors.Ink);
             name.FontWeight = FontWeights.SemiBold;
             header.Children.Add(name);
+            if (relative)
+            {
+                var basis = Ui.Text("按 " + Planner.FormatDate(reference, "yyyy.M.d") + " 计算", 11, colors.Muted);
+                basis.HorizontalAlignment = HorizontalAlignment.Right;
+                basis.Margin = new Thickness(0, 0, 6, 0);
+                basis.ToolTip = "相对日期和未写年份的月日从所选任务日算起";
+                header.Children.Add(basis);
+            }
             Add(header, Ui.IconButton("close", "关闭日期选择", colors.Muted, close), 0, 1);
             Children.Add(header);
 
             Grid shortcuts = Columns(deadline ? 4 : 3);
-            DateTime today = DateTime.Today;
-            AddShortcut(shortcuts, 0, "今天", today);
-            AddShortcut(shortcuts, 1, "明天", today.AddDays(1));
-            AddShortcut(shortcuts, 2, "下周一", NextMonday(today));
+            AddShortcut(shortcuts, 0, relative ? "当天" : "今天", "今天");
+            AddShortcut(shortcuts, 1, relative ? "次日" : "明天", "明天");
+            AddShortcut(shortcuts, 2, "下周一", "下周一");
             if (deadline) AddShortcut(shortcuts, 3, "无截止", null);
             Add(this, shortcuts, 1, 0);
 
@@ -186,13 +200,16 @@ namespace LightNote
             return button;
         }
 
-        void AddShortcut(Grid parent, int column, string name, DateTime? value)
+        void AddShortcut(Grid parent, int column, string name, string expression)
         {
-            string tip = value.HasValue ? name + " · " + Planner.DateKey(value.Value) : "清除截止日期";
-            Button shortcut = FlatButton(name, tip, delegate { choose(value); });
+            DateTime date;
+            bool valid = TryInput(expression, reference, deadline, out date);
+            string tip = valid ? name + " · " + Planner.DateKey(date) : expression == null ? "清除截止日期" : "超出日期范围";
+            Button shortcut = FlatButton(name, tip, delegate { choose(valid ? date : (DateTime?)null); });
+            shortcut.IsEnabled = valid || expression == null;
             shortcut.Margin = new Thickness(column == 0 ? 0 : 3, 3, column == parent.ColumnDefinitions.Count - 1 ? 0 : 3, 3);
             shortcut.Background = Ui.Brush(colors.Line);
-            shortcut.Foreground = Ui.Brush(value.HasValue ? colors.Accent : colors.Ink);
+            shortcut.Foreground = Ui.Brush(valid ? colors.Accent : colors.Ink);
             Add(parent, shortcut, 0, column);
         }
 
@@ -294,14 +311,14 @@ namespace LightNote
             input.BorderBrush = Ui.Brush(typed.IsKeyboardFocused ? colors.Accent : colors.Line);
             status.Foreground = Ui.Brush(colors.Muted);
             DateTime date;
-            if (TryInput(typed.Text, DateTime.Today, deadline, out date))
+            if (TryInput(typed.Text, reference, deadline, out date))
             {
                 selected = date;
                 if (edited) month = FirstOfMonth(date);
                 status.Text = (date == DateTime.Today ? "今天 · " : "") + date.ToString("yyyy年M月d日 dddd", Chinese);
-                if (deadline && date < DateTime.Today)
+                if (deadline && date < reference)
                 {
-                    status.Text += " · 已过期";
+                    status.Text += date < DateTime.Today ? " · 已过期" : " · 早于所选日期";
                     status.Foreground = Ui.Brush(colors.Key == "dark" ? "#EBAD94" : "#A54D3D");
                 }
             }
@@ -317,7 +334,7 @@ namespace LightNote
         void ApplyInput()
         {
             DateTime date;
-            if (TryInput(typed.Text, DateTime.Today, deadline, out date)) { choose(date); return; }
+            if (TryInput(typed.Text, reference, deadline, out date)) { choose(date); return; }
             typed.Focus();
             typed.SelectAll();
             status.Text = "日期无效，请填写月日或完整年月日";
@@ -325,10 +342,8 @@ namespace LightNote
             AutomationProperties.SetHelpText(typed, status.Text);
         }
 
-        public static DateTime NextMonday(DateTime today)
-        {
-            return today.Date.AddDays(7 - ((int)today.DayOfWeek + 6) % 7);
-        }
+        static int DaysToMonday(DateTime day) { return 7 - ((int)day.DayOfWeek + 6) % 7; }
+        public static DateTime NextMonday(DateTime today) { return today.Date.AddDays(DaysToMonday(today)); }
 
         public static bool TryInput(string text, DateTime today, bool deadline, out DateTime result)
         {
@@ -336,7 +351,13 @@ namespace LightNote
             if (String.IsNullOrWhiteSpace(text)) return false;
             try { text = text.Trim().Normalize(NormalizationForm.FormKC).Replace('。', '.'); }
             catch (ArgumentException) { return false; }
-            if (text == "下周一") { result = NextMonday(today); return true; }
+            if (deadline && text == "当天") text = "今天";
+            if (deadline && text == "次日") text = "明天";
+            if (text == "下周一")
+            {
+                if (today.Date > DateTime.MaxValue.Date.AddDays(-DaysToMonday(today))) return false;
+                result = NextMonday(today); return true;
+            }
             Match parts = Regex.Match(text, @"^([0-9]{1,2})(?:[./-]|月)([0-9]{1,2})日?$");
             if (!parts.Success)
             {

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Pixels = System.Drawing.Size;
 using Bounds = System.Drawing.Rectangle;
@@ -26,6 +27,19 @@ namespace LightNote
                   hit(15, 15) == FramePart.None && hit(172, 150) == FramePart.None &&
                   hit(-1, 100) == FramePart.None && hit(344.1, 100) == FramePart.None,
                   "标题栏和正文内部不会被识别成缩放边框");
+            var press = new CaptionPress();
+            int xLimit = (int)Math.Ceiling(SystemParameters.MinimumHorizontalDragDistance * 1.5);
+            int yLimit = (int)Math.Ceiling(SystemParameters.MinimumVerticalDragDistance * 1.5);
+            press.Begin();
+            check(press.Wait(xLimit - 1, 1 - yLimit, 1.5) && press.Finish(true) && !press.Pending,
+                  "150% 缩放下单击便签标题允许轻微手抖，只在松手时改名");
+            press.Begin();
+            check(!press.Wait(-xLimit, 0, 1.5) && !press.Wait(0, 0, 1.5) && !press.Finish(true),
+                  "拖动便签标题后即使回到原位也不进入改名");
+            press.Begin();
+            check(!press.Wait(0, yLimit, 1.5) && !press.Finish(true), "从标题竖直拖动便签不会误触改名");
+            press.Begin();
+            check(!press.Finish(false) && !press.Finish(true), "按住标题时取消或失去捕获，随后松手也不会改名");
 
             var start = new Bounds(-896, -214, 640, 480);
             var min = new Pixels(344, 300);
@@ -107,7 +121,7 @@ namespace LightNote
         static void CheckLayout(int width, int height, Action<bool, string> check)
         {
             var store = new NoteStore();
-            var note = new Note { Width = width, Height = height };
+            var note = new Note { Width = width, Height = height, Title = "便签 1" };
             store.Notes.Add(note);
             var controller = new Controller(Application.Current, store, null, null, false);
             var window = new NoteWindow(controller, note);
@@ -120,6 +134,52 @@ namespace LightNote
                 var input = (TextBox)Find(content, "新增任务 1");
                 input.Text = "核对会议纪要";
                 layout();
+                var caption = (Button)Find(content, "重命名便签");
+                var mark = Find(content, "拖动便签");
+                double initialWidth = caption.ActualWidth;
+                window.ShowTasks(DateTime.Today.AddYears(1)); layout();
+                bool yearFits = caption.ActualWidth >= initialWidth - 1;
+                window.ShowTasks(DateTime.Today); layout();
+                check(caption.Visibility == Visibility.Visible && caption.ActualWidth >= 28 &&
+                    yearFits && ((TextBlock)caption.Content).Text == note.Title && (caption.ToolTip as string).Contains("拖动"),
+                    width + " 宽的标题可单击，切到跨年日期不挤掉便签名，悬停提示改名和移动");
+                caption.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                var editor = (TextBox)Find(content, "便签名称");
+                var nameBounds = editor.TransformToAncestor(content).TransformBounds(new Rect(editor.RenderSize));
+                var header = (FrameworkElement)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(caption));
+                check(editor.SelectionLength == editor.Text.Length && editor.Text == "便签 1" &&
+                    nameBounds.Bottom <= 38 && nameBounds.Width > 75 && rect.Contains(nameBounds) &&
+                    header.Cursor == Cursors.SizeAll && mark.IsHitTestVisible && mark.ActualWidth >= 20 &&
+                    mark.TransformToAncestor(content).TransformBounds(new Rect(mark.RenderSize)).Right < nameBounds.Left,
+                    width + " 宽时单击标题原位全选，顶栏仍保留可拖动的图标和空白区域");
+                editor.Text = "临时名称";
+                check(window.HandleCaptionKey(Key.Escape) && note.Title == "便签 1" &&
+                    !window.HandleCaptionKey(Key.Escape) && Find(content, "便签名称") == null,
+                    "Esc 放弃标题修改，关闭后不再拦截快捷键");
+                store.Notes.Add(new Note { Title = "其他便签" });
+                window.Rename(); layout();
+                editor = (TextBox)Find(content, "便签名称"); editor.Text = "  其他便签 ";
+                window.HandleCaptionKey(Key.Enter);
+                bool rejected = note.Title == "便签 1" && Find(content, "便签名称") == editor;
+                editor.Text = "  "; window.HandleCaptionKey(Key.Enter);
+                check(rejected && note.Title == "便签 1" && Find(content, "便签名称") == editor,
+                    "同名或空白标题均不能覆盖原名，回车后可以原位继续修改");
+                editor.Text = "  " + new string('甲', 70) + "  ";
+                window.HandleCaptionKey(Key.Enter); layout();
+                var titleBounds = caption.TransformToAncestor(content).TransformBounds(new Rect(caption.RenderSize));
+                var date = Find(content, "查看日期");
+                check(note.Title == new string('甲', 70) && window.Title.EndsWith(note.Title) &&
+                    caption.Visibility == Visibility.Visible && date.Visibility == Visibility.Visible &&
+                    titleBounds.Right <= date.TransformToAncestor(content).Transform(new Point()).X &&
+                    input.Text == "核对会议纪要" && !store.PlannerTasks.Any(),
+                    width + " 宽的长标题回车改名后自动截断显示，保留日期和未提交的草稿");
+                window.ShowNotes(); layout();
+                caption.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                ((TextBox)Find(content, "便签名称")).Text = "记录";
+                window.CommitEditing(); layout();
+                check(note.Title == "记录" && note.View == "note" && Find(content, "便签名称") == null,
+                    "笔记页也可改名，退出或同步前提交有效编辑");
+                window.FocusComposer(); layout();
                 var names = new[] { "任务", "笔记", "查看日期", "新增任务 1", "设置项目 1", "设置截止日期 1", "设置重复 1", "添加任务 1" };
                 bool fits = names.All(name =>
                 {

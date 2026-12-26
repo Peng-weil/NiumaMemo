@@ -14,6 +14,12 @@ namespace LightNote
         readonly NoteStore store;
         readonly Persistence storage;
         readonly TextBlock status;
+        bool actionInProgress;
+        internal void DismissIfIdle()
+        {
+            // A save picker or confirmation belongs to this window and gets the first Escape.
+            if (!actionInProgress && IsVisible) Close();
+        }
         internal ArchiveExchange Exchange;
         internal string Message;
         internal ArchiveWindow(NoteStore store, Persistence storage)
@@ -59,7 +65,8 @@ namespace LightNote
             Add(backups, "恢复备份", "从自动备份或指定文件恢复，不会改写随身存档", () => Read(true, false), false);
             status = Lines("同步所有便签、任务、草稿和回收站。密钥及窗口设置留在本机。");
             status.Margin = new Thickness(0, 11, 0, 0); content.Children.Add(status);
-            PreviewKeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+            Loaded += delegate { row.Children[0].Focus(); };
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { e.Handled = true; DismissIfIdle(); } };
         }
         static TextBlock Lines(string text)
         {
@@ -83,6 +90,8 @@ namespace LightNote
         void Add(Panel row, string label, string hint, Action run, bool primary)
         {
             var button = Ui.Button(label, label, delegate {
+                if (actionInProgress) return;
+                actionInProgress = true;
                 try { run(); }
                 catch (OperationCanceledException) { }
                 catch (Exception ex)
@@ -90,7 +99,7 @@ namespace LightNote
                     status.Foreground = Ui.Brush("#AD412E");
                     status.Text = ex.Message;
                 }
-                finally { Mouse.OverrideCursor = null; }
+                finally { actionInProgress = false; Mouse.OverrideCursor = null; }
             });
             PanelTheme.Compact(button);
             button.MinHeight = 30;
@@ -107,7 +116,7 @@ namespace LightNote
                 FileName = backup ? "牛马备忘录-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") : "工作",
                 Filter = Filter, DefaultExt = ".niuma", AddExtension = true, OverwritePrompt = false
             };
-            if (save.ShowDialog(this) != true) return;
+            if (save.ShowDialog(this) != true) { Focus(); return; }
             if (File.Exists(save.FileName)) throw new IOException("已有同名文件。请换个名称，或选择已有存档进行同步。");
             string password = ArchivePrompts.Password(this, true, Path.GetFileName(save.FileName));
             if (password == null) return;
@@ -142,7 +151,7 @@ namespace LightNote
                     Multiselect = false, CheckFileExists = true, DefaultExt = ".niuma"
                 };
                 if (restore && Directory.Exists(exchange.BackupFolder)) open.InitialDirectory = exchange.BackupFolder;
-                if (open.ShowDialog(this) != true) return;
+                if (open.ShowDialog(this) != true) { Focus(); return; }
                 path = open.FileName;
             }
             byte[] bytes = ArchiveFile.Read(path);
@@ -179,6 +188,7 @@ namespace LightNote
     public sealed partial class Controller
     {
         bool archiveOpen;
+        internal bool ArchiveOpen { get { return archiveOpen; } }
         internal bool ReloadingArchive { get; private set; }
 
         internal void ShowArchives()

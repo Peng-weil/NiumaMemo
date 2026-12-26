@@ -22,9 +22,12 @@ namespace LightNote
             result.Order = Pick("任务位置", baseline.Order, local.Order, incoming.Order,
                 n => n, n => "第 " + n + " 项", chooseIncoming);
 
-            // A due date, its precision, and the badge derived from it travel together.
+            // Only old records use DateLabel to store the badge. Once tags are
+            // explicit, a changed badge must not trigger a second date conflict.
+            bool legacy = baseline.Tags == null && local.Tags == null && incoming.Tags == null;
             var schedule = Pick(local.Repeat == null && incoming.Repeat == null ? "截止日期" : "重复安排", baseline, local, incoming,
-                t => new { t.DueOn, t.DateLabel, t.ProjectEvent, t.MonthOnly, t.Tentative, t.Repeat, t.ScheduleFrom },
+                t => new { t.DueOn, Label = legacy ? t.DateLabel : null, Event = legacy && t.ProjectEvent,
+                    t.MonthOnly, t.Tentative, t.Repeat, t.ScheduleFrom },
                 Schedule, chooseIncoming);
             List<PlanStage> stages;
             if (!CombineStages(baseline, local, incoming, chooseIncoming, out stages) ||
@@ -53,8 +56,53 @@ namespace LightNote
             result.ProjectEvent = schedule.ProjectEvent;
             result.ScheduleFrom = schedule.ScheduleFrom;
             result.Repeat = schedule.Repeat;
+            // An explicit empty list must suppress the old single badge.
+            result.Tags = legacy ? null : CombineTags(baseline, local, incoming, result.DueOn, chooseIncoming);
             CombineDays(result, baseline, local, incoming, chooseIncoming);
             return result;
+        }
+
+        internal static string TagText(List<MemoTag> tags)
+        {
+            return tags == null || tags.Count == 0 ? "无" : String.Join("\n", tags.GroupBy(t => t.Category)
+                .Select(group => group.Key + "标签  " + String.Join("、", group.Select(t =>
+                    t.Text + (t.Hidden ? "（隐藏）" : "") + (t.LinkedDue != null ? "（随日期）" : "")))));
+        }
+
+        static List<MemoTag> CombineTags(PlannerTask basis, PlannerTask a, PlannerTask b, string due,
+            Func<string, string, string, bool> choose)
+        {
+            var before = MemoTag.ForDate(MemoTag.Read(basis), due);
+            var left = MemoTag.ForDate(MemoTag.Read(a), due);
+            var right = MemoTag.ForDate(MemoTag.Read(b), due);
+            if (MemoTag.Same(left, right) || MemoTag.Same(before, right)) return left;
+            if (MemoTag.Same(before, left)) return right;
+
+            // Moving a tag changes both groups. Splitting the move can create
+            // two copies when the other device also edits the original tag.
+            Func<List<MemoTag>, bool> moved = tags => before.Any(old =>
+                !tags.Any(t => t.Text == old.Text && t.Kind == old.Kind) &&
+                tags.Any(t => t.Text == old.Text && t.Kind != old.Kind) &&
+                !before.Any(t => t.Text == old.Text && t.Kind != old.Kind));
+            if (moved(left) || moved(right))
+                return choose("标签分类与内容同时变更，选择保留一组", TagText(left), TagText(right)) ? right : left;
+
+            // A reschedule can retire an inferred time tag. Do not discard the
+            // other device's edits to independent annotations in the process.
+            var merged = new List<MemoTag>();
+            foreach (string kind in new[] { "time", "node" })
+            {
+                var old = before.Where(t => t.Kind == kind).ToList();
+                var first = left.Where(t => t.Kind == kind).ToList();
+                var second = right.Where(t => t.Kind == kind).ToList();
+                string field = kind == "time" ? "时间标签" : "节点标签";
+                if (MemoTag.Same(first, second) || MemoTag.Same(old, second)) merged.AddRange(first);
+                else if (MemoTag.Same(old, first)) merged.AddRange(second);
+                else merged.AddRange(choose(field, TagText(first), TagText(second)) ? second : first);
+            }
+            if (merged.Count > 12)
+                return choose("合并后标签超过 12 个，选择保留一组", TagText(left), TagText(right)) ? right : left;
+            return merged;
         }
 
         static T Pick<T, K>(string field, T basis, T a, T b, Func<T, K> key, Func<T, string> display,
@@ -74,9 +122,10 @@ namespace LightNote
         static string Schedule(PlannerTask t)
         {
             string value = Planner.IsRepeat(t.Repeat) ? WorkDates.RuleLabel(t.Repeat) :
-                t.DueOn == null ? "无截止日" : t.MonthOnly ? t.DueOn.Substring(0, 7) :
-                (t.Tentative ? "计划 " : "") + t.DueOn;
-            if (t.DateLabel != null) value += " · " + t.DateLabel;
+                t.DueOn == null ? "无截止日期" : t.MonthOnly && t.DueDate.HasValue ?
+                TaskRecognition.MonthText(t.DueDate.Value) : t.DueOn;
+            if (t.Tentative && !t.MonthOnly) value += "（预估）";
+            if (t.DateLabel != null && t.Tags == null) value += " · " + t.DateLabel;
             if (t.ScheduleFrom != null) value += "（从 " + t.ScheduleFrom + " 起）";
             return value;
         }

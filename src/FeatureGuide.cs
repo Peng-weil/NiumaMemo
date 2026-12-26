@@ -205,11 +205,11 @@ namespace LightNote
                 row.Plate.TranslatePoint(new Point(), scroll).Y >= -1 &&
                 row.Plate.TranslatePoint(new Point(), scroll).Y + row.Plate.ActualHeight <= scroll.ActualHeight + 1) ?? rows[0];
             steps.Add(new FeatureGuide.Step("添加任务",
-                rows.Count == 1 ? "在这里写下任务，按回车添加。\n没写日期的任务会自动顺延，直到完成。" :
+                rows.Count == 1 ? "写下任务，按回车添加。也可以说\n「新建一个设计项目，明天交初稿」。" :
                 "点右侧的加号添加这一条。\n按 Ctrl + Enter 可一次添加所有草稿。", r.Plate));
-            string how = r.Draft.Repeat != null ? "点重复方式可改为每天或工作日。\n取消重复后，可以选择截止日。" :
-                r.Draft.DueOn != null ? "点项目名称分类，点日期修改截止日。\n清除日期后，可以设为重复任务。" :
-                "点「项目」分类，点日历选截止日。\n也能直接写「明天」。点双箭头设重复。";
+            string how = r.Draft.Repeat != null ? "点重复方式可改为每天或工作日。\n取消重复后，可以选择截止日期。" :
+                r.Draft.DueOn != null ? "点项目名称分类，点日期修改截止日期。\n清除日期后，可以设为重复任务。" :
+                "点「项目」分类，点日历选截止日期。\n也能直接写「明天」。点双箭头设重复。";
             steps.Add(new FeatureGuide.Step("项目、日期和重复", how, r.ProjectButton, r.Date, r.Repeat));
         }
     }

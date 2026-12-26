@@ -127,6 +127,9 @@ namespace LightNote
                 }
                 TaskInsight reply = await request.Response;
                 if (!Current(task, item, request) || request.Token.IsCancellationRequested) return;
+                // Committed tasks can only receive date/label enrichment. A late
+                // reply must never turn a saved task into an executable action.
+                if (reply != null && reply.Command != null) return;
                 revised = TaskRecognition.Prepare(item.Source, item.ReferenceDay, reply);
                 if (revised.Insight != null && revised.Insight.NeedsDate) message = "请确认日期";
             }

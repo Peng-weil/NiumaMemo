@@ -10,6 +10,16 @@ namespace LightNote
     internal static class WorkDates
     {
         public const int Horizon = 7;
+        // Sorting and the footer jump use the next unfinished stage, not just the parent date.
+        internal static DateTime Deadline(PlannerTask task)
+        {
+            DateTime due = task.ActionDate.Value;
+            return task.MonthOnly ? new DateTime(due.Year, due.Month, DateTime.DaysInMonth(due.Year, due.Month)) : due;
+        }
+        internal static IOrderedEnumerable<PlannerTask> ByDeadline(IEnumerable<PlannerTask> tasks)
+        {
+            return tasks.OrderBy(Deadline).ThenBy(t => t.MonthOnly).ThenBy(t => t.Tentative);
+        }
         public static WorkGroup Group(PlannerTask task, DateTime day)
         {
             if (Planner.DoneOn(task, day)) return WorkGroup.Finished;
@@ -39,7 +49,11 @@ namespace LightNote
                 { WorkGroup.Later, new List<PlannerTask>() },
                 { WorkGroup.Finished, Planner.Completed(store, day, noteId) }
             };
-            foreach (PlannerTask task in Planner.LongTerm(store, day, noteId)) groups[Group(task, day)].Add(task);
+            var dated = Planner.LongTerm(store, day, noteId);
+            var note = store.Notes.FirstOrDefault(n => n.Id == noteId);
+            IEnumerable<PlannerTask> ordered = dated;
+            if (note == null || !note.ManualDeadlineOrder) ordered = ByDeadline(dated);
+            foreach (PlannerTask task in ordered) groups[Group(task, day)].Add(task);
             if (!String.IsNullOrEmpty(filter))
                 foreach (var tasks in groups.Values) tasks.RemoveAll(t => !Project.Matches(filter, t.ProjectId));
             return groups;

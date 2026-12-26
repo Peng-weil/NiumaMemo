@@ -76,18 +76,24 @@ namespace LightNote
             {
                 var draft = note.Drafts[i];
                 if (draft == null || String.IsNullOrWhiteSpace(draft.Text)) continue;
-                string text = Snippet(draft.Text, term) ?? WithTitle(DateHit(draft.DueOn, term), draft.Text);
+                string text = Snippet(draft.Text, term) ?? WithTitle(TagHit(draft.Tags, term) ?? DateHit(draft.DueOn, term), draft.Text);
                 if (text != null) return new NoteLookup { Preview = "草稿  " + text, DraftIndex = i };
             }
             return null;
         }
 
+        static string TagHit(List<MemoTag> tags, string term)
+        { return tags == null ? null : tags.Select(t => Snippet(t.Text, term)).FirstOrDefault(s => s != null); }
+
         static NoteLookup Tasks(IEnumerable<PlannerTask> tasks, string term)
         {
             foreach (var task in tasks)
             {
-                string text = Snippet(task.Text, term) ?? WithTitle(Snippet(task.DateLabel, term) ??
-                    Snippet(task.Metric, term) ?? DateHit(task.DueOn, term) ?? DateHit(task.CompletedOn, term), task.Text);
+                string due = task.MonthOnly && task.DueDate.HasValue ?
+                    Snippet(TaskRecognition.MonthText(task.DueDate.Value), term) ?? Snippet(task.DueOn.Substring(0, 7), term) :
+                    DateHit(task.DueOn, term);
+                string text = Snippet(task.Text, term) ?? WithTitle(TagHit(MemoTag.Read(task), term) ??
+                    Snippet(task.Metric, term) ?? due ?? DateHit(task.CompletedOn, term), task.Text);
                 if (text != null) return new NoteLookup { Task = task, Preview = (task.Done ? "已完成  " : "任务  ") + text };
                 if (!task.HasStages) continue;
                 foreach (var stage in task.Stages)

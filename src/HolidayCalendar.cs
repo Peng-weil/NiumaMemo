@@ -32,7 +32,7 @@ namespace LightNote
 
         static HolidayCalendar()
         {
-            Add(1, 1, false, null, "元旦");
+            Add(1, 1, false, "元旦", "元旦", "元旦节");
             Add(3, 8, false, "妇女节", "妇女节", "三八妇女节", "国际妇女节");
             Add(3, 12, false, null, "植树节");
             Add(5, 1, false, null, "劳动节", "五一", "五一节", "五一劳动节");

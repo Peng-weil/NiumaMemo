@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace LightNote
 {
-    internal static class LocalTaskParser
+    internal static partial class LocalTaskParser
     {
         // Match whole date expressions first. An invalid date must not fall back
         // to a shorter, valid-looking month/day inside the same expression.
@@ -48,7 +48,8 @@ namespace LightNote
             @"|(?<![0-9一二三四五六七八九十])" + Scope + @"(?<month>[0-9]{1,2}|" + ChineseNumber + @")\s*月(?:份(?=[上中下]旬))?\s*" +
                 @"(?:" + DayOfMonth + @"|(?<date>[0-9]{1,2})(?![0-9])|" + Period + @")" +
             @"|(?<![0-9一二三四五六七八九十])" + Scope + @"(?<month>[0-9]{1,2}|" + ChineseNumber + @")\s*月(?<monthOnly>份?)(?![份0-9一二三四五六七八九十初底末]|[上中下]旬)" +
-            @"|(?<![0-9./-])(?<numeric>(?:(?<year>[0-9]{4})(?<sep>[./-]))?(?<month>[0-9]{1,2})(?(sep)\k<sep>|[./-])(?<date>[0-9]{1,2}))(?![0-9./-])");
+            @"|(?<![0-9./-])(?<numeric>(?:(?<year>[0-9]{4})(?:(?<sep>[./-])|年)|(?<scope>今年|明年|去年))?" +
+                @"(?<month>[0-9]{1,2})(?(sep)\k<sep>|[./-])(?<date>[0-9]{1,2}))(?![0-9./-])(?<daySuffix>\s*[日号])?");
         static readonly Regex PreviousYears = Pattern(@"[0-9零〇一二两三四五六七八九十百千万亿几数半多近个前去今明上历往某些每周年同当] *$");
         static readonly Regex DateCue = Pattern(@"(?:截止(?:日|日期|时间)?|截至|最晚|最迟|日期|不晚于|定于|安排在|请于)(?:到|至|为)?\s*[:：]?\s*$");
         static readonly Regex Soft = Pattern(@"尽量|争取|力争|尽可能|最好|希望|预计|暂定|打算|拟于|(?<![\p{L}\p{N}])计划");
@@ -64,6 +65,9 @@ namespace LightNote
         static readonly Regex PastHoliday = Pattern(@"(?:上一?个|上次|前一个|前次|前年的?|去年的?|上年的?|往年的?|历年的?)\s*$");
         static readonly Regex NotSingle = Pattern(@"(?:每(?:个|年|月|周|星期|礼拜)?|(?:[0-9零〇一二两三四五六七八九十几]年前|上个月|上月|上周|去年|前年)的?|(?:昨天|前天|昨日|去年|前年|上周)(?:和|与|及|到|至|、|,|，))\s*$");
         static readonly Regex Range = Pattern(@"^\s*(?:之后|以后|前后|(?:至|到|~|～|-|–|或|、)\s*(?:" + DayOfMonth + @"|[上中下]旬))");
+        static readonly Regex Negated = Pattern(@"(?:不(?:要|得|应|能|准|许|可|宜)?|勿|禁止|别|无需|避免|严禁)(?:在|于|等到|到)?\s*$");
+        static readonly Regex DateQualifier = Pattern(@"^(?:(?:(?:之|以)?前|当天)?\s*的(?!确)|[之以]?后(?![台端期续勤备方])|前后)");
+        static readonly Regex Prohibition = Pattern(@"^\s*[，,：:]?\s*(?:请勿|禁止|不要|不得|不许|不能|严禁|先别|别)(?!忘)");
         static readonly Regex Metrics = Pattern(
             @"(?<![a-z])(?:中文核心期刊|中文核心|北大核心(?:期刊)?|科技核心(?:期刊)?|核心期刊|中科院[一二三四1-4]区|JCR\s*Q[1-4]|(?:CSSCI|CSCD|SSCI|SCIE?|EI)(?:[一二三四1-4]区|期刊)?)(?![a-z])" +
             @"|(?<![第a-z0-9.零〇一二两三四五六七八九十百千万亿])(?:(?:影响因子|IF|合格率|通过率|完成率|准确率|正确率|达标率|满意度)\s*(?:" + Comparison + @")?\s*" +
@@ -105,10 +109,14 @@ namespace LightNote
                     Resolve(dates[0], day.Date, monthBoundary, out date, out label);
                 bool monthOnly = dated && !monthBoundary && dates[0].Groups["monthOnly"].Success;
                 bool period = dated && dates[0].Groups["period"].Value.EndsWith("旬");
-                string milestone = plan ? null : NumberedLabel(text);
                 if (dated) title = WithoutDate(text, dates[0]);
-                if (milestone != null && (dated || dates.Count == 0))
-                    title = WithoutMilestone(title, milestone);
+                var tags = new System.Collections.Generic.List<MemoTag>();
+                if (dated && label != null) AddTag(tags, "time", label);
+                if (!plan)
+                {
+                    FindNodes(text, tags);
+                    if (dated || dates.Count == 0) title = TaggedTitle(title, tags);
+                }
                 // During typing, the date often arrives before the actual task.
                 // Keep that input visible and never return a blank task title.
                 if (!title.Any(Char.IsLetterOrDigit)) title = text;
@@ -116,10 +124,12 @@ namespace LightNote
                 string metric = String.Join(" · ", facts);
                 // "答辩前" is a real milestone, but it has no universal date.
                 // Leave the wording intact until a date is supplied by the user.
-                if (!plan) label = milestone ?? label ?? WorkLabel(text);
+                string node = tags.Where(t => t.Kind == "node").Select(t => t.Text).FirstOrDefault();
+                label = node ?? label;
                 if (!dated && metric.Length == 0 && label == null) return null;
                 return new TaskInsight {
                     Title = title, DateLabel = label, DueOn = dated ? Planner.DateKey(date) : null,
+                    Tags = tags, ProjectEvent = node != null,
                     Metric = metric.Length == 0 ? null : metric,
                     MonthOnly = monthOnly,
                     MonthPeriod = period,
@@ -129,15 +139,35 @@ namespace LightNote
             catch (RegexMatchTimeoutException) { return null; }
         }
 
+        // A reference to a report date or a restriction on when work may
+        // start must not be converted to “finish by”. Apply this to AI too.
+        static bool IsContext(string before, string tail, Match m)
+        {
+            if (Negated.IsMatch(before) || DateQualifier.IsMatch(tail)) return true;
+            bool until = m.Groups["before"].Success || m.Groups["eve"].Success || BeforeMonth.IsMatch(tail);
+            return until && Prohibition.IsMatch(BeforeMonth.Replace(tail, ""));
+        }
+
+        internal static bool ContextOnly(string text, string evidence)
+        {
+            foreach (Match m in Dates.Matches(text))
+            {
+                if (evidence != null && !evidence.Contains(m.Value) && !m.Value.Contains(evidence)) continue;
+                if (IsContext(text.Substring(0, m.Index).TrimEnd(), text.Substring(m.Index + m.Length).TrimStart(), m))
+                    return true;
+            }
+            return false;
+        }
+
         static bool Candidate(string text, Match m)
         {
             string before = text.Substring(0, m.Index).TrimEnd();
-            if (NotSingle.IsMatch(before)) return false;
+            string tail = text.Substring(m.Index + m.Length).TrimStart();
+            if (NotSingle.IsMatch(before) || IsContext(before, tail, m)) return false;
             if (m.Groups["monthOnly"].Success)
             {
                 // 月份 can describe a report or a historical period. Only promote it
                 // when it is a scheduling phrase, a standalone date or a parenthesis.
-                string tail = text.Substring(m.Index + m.Length).TrimStart();
                 if (Regex.IsMatch(tail, @"^(?:的|度|报|份|[0-9一二三四五六七八九十]|起|以来|之后|以后|前后|期间|至|到[0-9一二三四五六七八九十]|[~～–-])")) return false;
                 if (Regex.IsMatch(before, @"(?:至|到|或|和|、|~|～|–|-)\s*$") && Regex.IsMatch(before, @"月|[0-9一二三四五六七八九十]")) return false;
                 if (Regex.IsMatch(tail, @"^(?:之|以)?前") && !BeforeMonth.IsMatch(tail)) return false;
@@ -151,11 +181,10 @@ namespace LightNote
                 InexactHoliday.IsMatch(text.Substring(m.Index + m.Length).TrimStart()))) return false;
             if (m.Groups["date"].Success && Char.IsDigit(m.Value.Last()) && NonDate.IsMatch(text.Substring(m.Index + m.Length).TrimStart())) return false;
             if (!m.Groups["numeric"].Success) return true;
-            string after = text.Substring(m.Index + m.Length).TrimStart();
-            if (NonDatePrefix.IsMatch(before)) return false;
+            if (NonDatePrefix.IsMatch(before) || (tail.StartsWith("前") && !BeforeMonth.IsMatch(tail))) return false;
             // A bare decimal or a numeric interval is not a month and day.
-            return m.Groups["year"].Success || DateCue.IsMatch(before) || after.StartsWith("前") ||
-                after.StartsWith("之前") || after.StartsWith("截止") || after.StartsWith("到期");
+            return m.Groups["year"].Success || m.Groups["scope"].Success || m.Groups["daySuffix"].Success ||
+                DateCue.IsMatch(before) || BeforeMonth.IsMatch(tail) || tail.StartsWith("截止") || tail.StartsWith("到期");
         }
 
         static bool Resolve(Match m, DateTime day, bool monthBoundary, out DateTime date, out string label)
@@ -272,6 +301,8 @@ namespace LightNote
 
         static string WithoutDate(string text, Match m)
         {
+            // The deadline stores a day, so keep the part of the day visible.
+            if (m.Value == "明早" || m.Value == "明晚" || m.Value == "今晚") return text;
             string left = Before.Replace(text.Substring(0, m.Index).TrimEnd(), "").TrimEnd();
             Match soft = Soft.Matches(left).Cast<Match>().LastOrDefault();
             if (soft != null && soft.Index + soft.Length == left.Length) left = left.Substring(0, soft.Index).TrimEnd();
@@ -287,7 +318,13 @@ namespace LightNote
                 }
             }
             const string separators = " \t\r\n，,。；;、：:";
-            if (left.Trim(separators.ToCharArray()).Length == 0) return right.TrimStart(separators.ToCharArray());
+            if (left.Trim(separators.ToCharArray()).Length == 0)
+            {
+                right = right.TrimStart(separators.ToCharArray());
+                // The soft deadline already carries this qualifier. Keep modifiers of
+                // the work itself (e.g. “尽量减少误差”) and the full original sentence.
+                return Regex.Replace(right, @"^(?:尽量|争取|力争|尽可能|最好)\s*(?=完成|提交|交付|写完|做完)", "");
+            }
             if (right.Trim(separators.ToCharArray()).Length == 0) return left.TrimEnd(separators.ToCharArray());
             if (separators.Contains(left.Last())) right = right.TrimStart(separators.ToCharArray());
             return left + (left.Last() < 128 && right.First() < 128 ? " " : "") + right;

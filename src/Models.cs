@@ -14,6 +14,7 @@ namespace LightNote
         // Only non-empty drafts get an identity. Committing the same shared draft
         // offline on two machines must create the same logical task on both.
         [DataMember(EmitDefaultValue = false)] internal string CommitId;
+        [DataMember(EmitDefaultValue = false)] internal List<MemoTag> Tags;
         internal void Track()
         {
             if (String.IsNullOrWhiteSpace(Text)) CommitId = null;
@@ -24,6 +25,9 @@ namespace LightNote
         [DataMember(EmitDefaultValue = false)] public string Repeat;
         [DataMember(EmitDefaultValue = false)] public string ProjectId;
         [DataMember(EmitDefaultValue = false)] public bool ProjectChosen;
+        // A choice made after seeing a route only overrides that particular
+        // instruction. An older selection is the fallback for ordinary text.
+        [DataMember(EmitDefaultValue = false)] internal string OverrideForProject;
         [DataMember(EmitDefaultValue = false)] public bool SkipRecognition;
         [DataMember(EmitDefaultValue = false)] public bool NoAutoDate;
         // Only present on the copy passed to TaskService.Add.
@@ -52,6 +56,10 @@ namespace LightNote
         [DataMember(EmitDefaultValue = false)] public string JournalDate;
         [DataMember] public string View = "tasks";
         [DataMember(EmitDefaultValue = false)] public string ProjectFilter;
+        // Per-note view preferences. ArchiveNote deliberately excludes these.
+        [DataMember(EmitDefaultValue = false)] internal bool GroupByProject;
+        [DataMember(EmitDefaultValue = false)] internal bool ManualDeadlineOrder;
+        [DataMember(EmitDefaultValue = false)] internal List<string> ProjectOrder;
         [DataMember] public List<TaskDraft> Drafts = new List<TaskDraft>();
         [DataMember] public string Body = "";
         [DataMember] public string Mode = "markdown";
@@ -91,6 +99,7 @@ namespace LightNote
             foreach (TaskDraft draft in Drafts)
             {
                 draft.Text = draft.Text ?? "";
+                if (!MemoTag.Valid(draft.Tags)) throw new SerializationException("草稿标签格式有误。");
                 draft.Track();
                 if (draft.Repeat != "daily" && draft.Repeat != "weekdays") draft.Repeat = null;
                 DateTime due;
@@ -131,7 +140,7 @@ namespace LightNote
     [DataContract]
     public sealed partial class NoteStore
     {
-        public const int CurrentVersion = 11;
+        public const int CurrentVersion = 12;
         [DataMember(EmitDefaultValue = false)] internal ArchiveLink Archive;
         [DataMember(EmitDefaultValue = false)] public string LastNoteId;
         [DataMember] public int Version = CurrentVersion;
@@ -202,7 +211,26 @@ namespace LightNote
         public NoteStore Load()
         {
             Directory.CreateDirectory(directory);
-            if (!File.Exists(FilePath)) return new NoteStore();
+            Recovered = false;
+            if (!File.Exists(FilePath))
+            {
+                // Starting an empty library would rotate the sole surviving
+                // snapshot out of existence on the second automatic save.
+                if (!File.Exists(BackupPath)) return new NoteStore();
+                NoteStore previous;
+                try
+                {
+                    previous = Read(BackupPath);
+                    File.Copy(BackupPath, FilePath, false);
+                }
+                catch (UnsupportedDataVersionException) { throw; }
+                catch (Exception error)
+                {
+                    throw new IOException("找不到便签主文件，自动备份也无法恢复。已保留备份，请先检查 Data 文件夹。", error);
+                }
+                Recovered = true;
+                return FinishMigration(previous);
+            }
             NoteStore loaded;
             try { loaded = Read(FilePath); }
             catch (UnsupportedDataVersionException) { throw; }
@@ -289,6 +317,13 @@ namespace LightNote
                 string original = Path.Combine(directory, "notes.before-archives.json");
                 if (!File.Exists(original)) File.Copy(FilePath, original, false);
                 store.Version = 11;
+            }
+            if (store.Version < 12)
+            {
+                string original = Path.Combine(directory, "notes.before-tags.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+                foreach (var task in store.PlannerTasks) MemoTag.Upgrade(task);
+                store.Version = 12;
             }
             return store;
         }

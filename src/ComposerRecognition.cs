@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -8,52 +9,89 @@ namespace LightNote
     {
         // Opening an old journal date should not backdate a newly captured deadline.
         DateTime ReferenceDay { get { return controller.SchedulingDay(owner.SelectedDay); } }
-        TaskDraft Prepare(DraftRow row)
-        {
-            return TaskRecognition.Prepare(row.Draft, ReferenceDay,
-                row.ReferenceDay == ReferenceDay ? row.Model : null);
-        }
 
         Grid CreateSuggestion(DraftRow row, int index)
         {
             var strip = row.Suggestion = new Grid { Margin = new Thickness(0, 1, 0, 0) };
+            strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (int n = 0; n < 4; n++)
                 strip.ColumnDefinitions.Add(new ColumnDefinition { Width = n == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            row.ActionHint = Ui.Text("", 11.5, "#686967");
+            row.ActionHint.TextTrimming = TextTrimming.CharacterEllipsis;
+            row.ActionHint.Margin = new Thickness(1, 0, 3, 0);
+            var actionRow = new Grid();
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition());
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumnSpan(actionRow, 3); strip.Children.Add(actionRow);
+            actionRow.Children.Add(row.ActionHint);
+            row.UseWritten = Ui.Button("按文字", "按文字选择项目 " + index, delegate {
+                row.Draft.OverrideForProject = null;
+                RefreshRoutes(); controller.Changed(); row.Input.Focus();
+            });
+            row.UseWritten.MinHeight = 20; row.UseWritten.FontSize = 11.5;
+            row.UseWritten.Padding = new Thickness(5, 0, 5, 0);
+            Grid.SetColumn(row.UseWritten, 1); actionRow.Children.Add(row.UseWritten);
             strip.SizeChanged += delegate(object sender, SizeChangedEventArgs e)
             {
-                if ((e.PreviousSize.Width < 355) != (e.NewSize.Width < 355)) RefreshInsight(row);
+                if ((e.PreviousSize.Width < 355) != (e.NewSize.Width < 355) && rows.Contains(row))
+                    RefreshInsight(row, Workflow(row));
             };
             row.ProposedDate = Ui.Button("", "调整识别日期 " + index, delegate { ChooseDate(row); });
             row.ProposedDate.FontSize = 11.5; row.ProposedDate.MinHeight = 21;
             row.ProposedDate.Padding = new Thickness(2, 0, 5, 0);
-            row.Milestone = new Border { Margin = new Thickness(1, 0, 3, 0) };
+            row.TagButton = TagViews.Create("编辑草稿标签 " + index, delegate { EditDraftTags(row); });
+            row.TagButton.MaxWidth = 134;
             row.Analyze = Ui.Button("AI 识别", "AI 识别 " + index, delegate { Analyze(row); });
             row.Analyze.FontSize = 11.5; row.Analyze.MinHeight = 21; row.Analyze.Padding = new Thickness(4, 0, 4, 0);
             row.Dismiss = Ui.IconButton("close", "保留原文 " + index, "#667287", delegate
             {
-                Cancel(row); row.Model = null; row.Draft.SkipRecognition = true;
+                Cancel(row); row.Model = null; row.Draft.Tags = null; row.Draft.OverrideForProject = null;
+                row.Draft.SkipRecognition = true;
                 RefreshInsight(row); controller.Changed(); row.Input.Focus();
             });
-            row.Dismiss.ToolTip = "忽略识别，按原文添加";
+            row.Dismiss.ToolTip = "忽略指令和日期，按原文添加";
             row.Dismiss.Width = row.Dismiss.Height = row.Dismiss.MinHeight = 21;
             row.Dismiss.Padding = new Thickness(2);
             // The flexible column separates the date from the badge.
-            Grid.SetColumn(row.Milestone, 2); Grid.SetColumn(row.Dismiss, 3);
-            strip.Children.Add(row.ProposedDate); strip.Children.Add(row.Milestone); strip.Children.Add(row.Dismiss);
+            Grid.SetColumn(row.TagButton, 2); Grid.SetColumn(row.Dismiss, 3);
+            strip.Children.Add(row.ProposedDate); strip.Children.Add(row.TagButton); strip.Children.Add(row.Dismiss);
             return strip;
         }
 
+        static List<MemoTag> DraftTags(DraftRow row)
+        {
+            return row.Draft.Tags == null ? MemoTag.Recognized(row.Preview) :
+                MemoTag.ForDate(row.Draft.Tags, row.Preview == null ? row.Draft.DueOn : row.Preview.DueOn);
+        }
+
+        void EditDraftTags(DraftRow row)
+        {
+            Cancel(row);
+            RefreshInsight(row);
+            var before = DraftTags(row);
+            owner.ShowTags(before, row.Input, delegate(List<MemoTag> values) {
+                row.Draft.Tags = MemoTag.Edited(before, values);
+                RefreshInsight(row); controller.Changed();
+            });
+        }
+
         void RefreshInsight(DraftRow row)
+        { if (rows.Contains(row)) RefreshRoutes(); }
+
+        void RefreshInsight(DraftRow row, InputWorkflow flow)
         {
             if (row.ReferenceDay != ReferenceDay)
             {
                 Cancel(row); row.Model = null; row.ReferenceDay = ReferenceDay;
             }
-            TaskInsight insight = row.Preview = Prepare(row).Insight;
             var d = row.Draft;
+            ShowProject(row, flow);
+            TaskInsight insight = row.Preview = flow.AddsTask && flow.Error == null ?
+                TaskRecognition.Prepare(flow.Source(d), ReferenceDay, row.Model).Insight : null;
             bool configured = controller.Models != null && controller.Models.Configured;
             var p = Palette.Get(owner.Note.Theme);
-            row.Add.ToolTip = d.Repeat == null && configured && controller.AutomaticRecognition && !d.SkipRecognition &&
+            row.Add.ToolTip = d.Repeat == null && configured && controller.AutomaticRecognition && !d.SkipRecognition && d.Tags == null &&
                 !d.PreviewAttempted && d.Text.Length <= 3000 ?
                 (rows.Count == 1 ? "添加后自动识别 · Enter" : "只添加这一条并自动识别") :
                 (rows.Count == 1 ? "添加任务 · Enter" : "只添加这一条");
@@ -69,34 +107,53 @@ namespace LightNote
                 d.Repeat != null ? "重复任务使用手动设置" : String.IsNullOrWhiteSpace(d.Text) ?
                 (controller.AutomaticRecognition ? "添加后自动识别，也可以先点 AI 预览" : "输入后点击 AI 预览") :
                 d.Text.Length > 3000 ? "AI 一次最多识别 3000 字" :
-                (controller.AutomaticRecognition && !d.PreviewAttempted && !d.SkipRecognition ?
+                (controller.AutomaticRecognition && !d.PreviewAttempted && !d.SkipRecognition && d.Tags == null ?
                     "添加后自动识别，点击可提前预览" : "点击识别本条任务") +
                     " · 仅发送本条和日期给" + ModelClient.Providers[controller.Models.Provider];
-            // Keep quantities in the sentence without duplicating them in a second line.
-            bool suggestion = insight != null && (insight.DueOn != null || insight.NeedsDate || insight.DateLabel != null);
+            string action = flow.Error ?? flow.Caption;
+            if (action == null && !d.SkipRecognition && InputWorkflow.MayNeedModel(d.Text) &&
+                (row.Pending != null || (controller.AutomaticRecognition && !d.PreviewAttempted && d.Repeat == null)))
+                action = row.Pending != null ? "AI 正在识别操作…" : "回车让 AI 识别操作";
+            row.ActionHint.Text = action ?? "";
+            row.UseWritten.Visibility = flow.ProjectOverridden ? Visibility.Visible : Visibility.Collapsed;
+            row.UseWritten.Foreground = Ui.Brush(p.Accent);
+            row.UseWritten.ToolTip = flow.ProjectOverridden ? "按文字使用「" + flow.Intent.ProjectName + "」" : null;
+            row.ActionHint.Foreground = Ui.Brush(flow.Error == null ? p.Accent : p.Key == "dark" ? "#FFA399" : "#A43D33");
+            row.ActionHint.ToolTip = action;
+            row.Add.Content = action != null && !flow.AddsTask ? Ui.Glyph("right", p.Paper, 15) : Ui.Icon("plus", p.Paper);
+            if (action != null) row.Add.ToolTip = action + (flow.Error == null ? " · Enter" : "");
+            var tags = DraftTags(row);
+            bool hasFields = tags.Count > 0 || d.Tags != null || (insight != null && (insight.DueOn != null || insight.NeedsDate));
+            bool suggestion = action != null || hasFields;
             row.Suggestion.Visibility = suggestion ? Visibility.Visible : Visibility.Collapsed;
             if (!suggestion) return;
             row.Dismiss.Content = Ui.Glyph("close", p.Muted, 14);
-            Ui.Milestone(row.Milestone, insight.DateLabel, p);
+            row.Suggestion.ToolTip = action;
+            row.ActionHint.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
+            Grid.SetRow(row.TagButton, action == null ? 0 : 1);
+            Grid.SetRow(row.ProposedDate, action == null ? 0 : 1);
+            TagViews.Render(row.TagButton, tags, p, hasFields);
+            if (insight == null)
+            {
+                row.ProposedDate.Visibility = Visibility.Collapsed;
+                return;
+            }
             DateTime due;
             bool showDate = Planner.TryDate(insight.DueOn, owner.SelectedDay, out due);
             row.ProposedDate.Visibility = showDate || insight.NeedsDate ? Visibility.Visible : Visibility.Collapsed;
             if (showDate || insight.NeedsDate)
             {
-                bool detailed = insight.DateLabel != null;
-                bool narrow = row.Suggestion.ActualWidth < 355;
-                string prefix = insight.MonthOnly ? (narrow ? "计划 " : "计划截止  ") :
-                    insight.Tentative && detailed ? (narrow ? "计划 " : "计划截止日  ") : "";
-                string when = insight.MonthOnly ? TaskRecognition.MonthText(due) : TaskRecognition.DateText(due, owner.SelectedDay, detailed);
+                string prefix = row.Suggestion.ActualWidth < 355 ? "" : "截止日期  ";
+                string when = insight.MonthOnly ? TaskRecognition.MonthText(due) : TaskRecognition.DateText(due, owner.SelectedDay, true);
                 var line = new StackPanel { Orientation = Orientation.Horizontal };
                 line.Children.Add(Ui.Glyph("calendar", p.Accent, 13));
                 line.Children.Add(Ui.Text(" " + (insight.NeedsDate ? "日期待确认" : prefix + when), 11.5, p.Accent));
                 row.ProposedDate.Content = line;
-                row.ProposedDate.ToolTip = insight.NeedsDate ? "时间已经过去或不明确，点击选择日期。直接添加会保留原文，不设截止日。" :
+                row.ProposedDate.ToolTip = insight.NeedsDate ? "时间已经过去或不明确，点击选择日期。直接添加会保留原文，不设截止日期。" :
                     insight.MonthOnly ? "只指定了月份，点击可选具体日期" :
-                    (insight.Tentative ? "计划截止日 " : "截止日期 ") + insight.DueOn + " · 点击修改";
+                    "截止日期 " + insight.DueOn + (insight.Tentative ? " · 弹性安排，不标记逾期" : "") + " · 点击修改";
             }
-            row.Suggestion.ToolTip = "将添加  " + insight.Title;
+            row.Suggestion.ToolTip = (action == null ? "" : action + "\n") + "将添加  " + insight.Title;
         }
 
         void ChooseDate(DraftRow row)
@@ -105,8 +162,7 @@ namespace LightNote
             DateTime initial;
             string key = draft.DueOn ?? (row.Preview == null ? null : row.Preview.DueOn);
             bool hasDate = Planner.TryDate(key, owner.SelectedDay, out initial);
-            string prompt = row.Preview != null && row.Preview.Tentative ? "计划截止日" : "截止日期";
-            owner.PickDate(hasDate ? initial : owner.SelectedDay, true, prompt, delegate(DateTime? value)
+            owner.PickDate(hasDate ? initial : owner.SelectedDay, true, "截止日期", delegate(DateTime? value)
             {
                 Cancel(row);
                 draft.DueOn = value.HasValue ? Planner.DateKey(value.Value) : null;
@@ -118,7 +174,8 @@ namespace LightNote
 
         internal void ResetModel()
         {
-            foreach (var row in rows) { Cancel(row); row.Model = null; row.Draft.PreviewAttempted = false; RefreshInsight(row); }
+            foreach (var row in rows) { Cancel(row); row.Model = null; row.Draft.PreviewAttempted = false; }
+            RefreshRoutes();
         }
         void CancelAll()
         {
@@ -130,7 +187,7 @@ namespace LightNote
             RecognitionRequest old = row.Pending; row.Pending = null;
             if (old != null) old.Cancel();
         }
-        async void Analyze(DraftRow row)
+        async void Analyze(DraftRow row, bool commandRequest = false)
         {
             if (row.Pending != null || row.Model != null)
             {
@@ -138,6 +195,8 @@ namespace LightNote
             }
             if (controller.Models == null || !controller.Models.Configured || row.Draft.Repeat != null) return;
             string text = row.Draft.Text;
+            var local = Workflow(row);
+            string query = local.Intent != null && local.AddsTask && local.Error == null ? local.Body : text;
             DateTime day = ReferenceDay;
             var request = new RecognitionRequest();
             {
@@ -145,21 +204,27 @@ namespace LightNote
                 row.Pending = request; RefreshInsight(row);
                 try
                 {
-                    request.Response = controller.Models.AnalyzeAsync(text, day, request.Token);
+                    request.Response = controller.Models.AnalyzeAsync(query, day, request.Token);
                     var result = await request.Response;
                     if (request != row.Pending || row.Draft.Text != text || day != ReferenceDay) return;
                     TaskInsight prior = row.Preview;
                     row.Model = result; row.Draft.SkipRecognition = false;
-                    if (result == null || (!result.NeedsDate && result.DateLabel == null && result.Metric == null && result.DueOn == null))
-                    { row.Model = null; owner.Notice("未找到更多日期或节点，保留当前输入"); }
+                    if (result != null && result.Command != null)
+                    {
+                        var action = Workflow(row);
+                        owner.Notice(action.Error ?? (action.Caption == null ? "保留当前输入" : "请核对操作，再按回车确认"));
+                    }
+                    else if (result == null || (!result.NeedsDate && !(result.SemanticNodes && prior != null && prior.ProjectEvent) &&
+                        MemoTag.Recognized(result).Count == 0 && result.Metric == null && result.DueOn == null))
+                    { row.Model = null; owner.Notice(commandRequest ? "没有识别到操作，再按回车可作为普通任务添加" : "未找到更多日期或节点，保留当前输入"); }
                     else
                     {
-                        var updated = Prepare(row).Insight;
+                        var updated = TaskRecognition.Prepare(Workflow(row).Source(row.Draft), day, result).Insight;
                         if (updated == null) { row.Model = null; owner.Notice("保留当前输入和手动设置"); }
                         else if (updated.NeedsDate) owner.Notice("请确认日期，未自动设置过去的时间");
-                        else if (updated.DueOn == null && updated.DateLabel == null) owner.Notice("任务要求已保留在原句中");
+                        else if (updated.DueOn == null && MemoTag.Recognized(updated).Count == 0) owner.Notice("任务要求已保留在原句中");
                         else if (prior != null && prior.DueOn == updated.DueOn && prior.Metric == updated.Metric &&
-                            prior.DateLabel == updated.DateLabel && prior.Title == updated.Title)
+                            MemoTag.Same(MemoTag.Recognized(prior), MemoTag.Recognized(updated)) && prior.Title == updated.Title)
                             owner.Notice("AI 已核对，与当前结果一致");
                         else owner.Notice("AI 已识别，请核对后添加");
                     }

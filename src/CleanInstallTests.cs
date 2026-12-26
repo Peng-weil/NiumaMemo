@@ -122,6 +122,30 @@ namespace LightNote
             var empty = new Persistence(Path.Combine(root, "empty-but-valid"));
             empty.Save(new NoteStore());
             check(empty.Load().Notes.Count == 0 && !empty.Recovered, "合法的空集合不会被误判为损坏");
+
+            var missing = new Persistence(Path.Combine(root, "only-backup"));
+            Directory.CreateDirectory(Path.GetDirectoryName(missing.FilePath));
+            File.Copy(disk.FilePath, missing.BackupPath);
+            var snapshot = File.ReadAllBytes(missing.BackupPath);
+            var restored = missing.Load();
+            check(missing.Recovered && restored.PlannerTasks.Count == 2 &&
+                File.ReadAllBytes(missing.FilePath).SequenceEqual(snapshot) &&
+                File.ReadAllBytes(missing.BackupPath).SequenceEqual(snapshot),
+                "主文件缺失时从唯一的自动备份恢复，保留备份原文");
+            missing.Save(restored);
+            restored.Notes[0].Title = "恢复后的修改";
+            missing.Save(restored);
+            check(missing.Load().PlannerTasks.Count == 2 && !missing.Recovered &&
+                ArchiveJson.Read<NoteStore>(File.ReadAllBytes(missing.BackupPath)).PlannerTasks.Count == 2,
+                "恢复后连续自动保存，主文件和上一版均保留原任务，重开不重复提示");
+            var damagedBackup = new Persistence(Path.Combine(root, "only-invalid-backup"));
+            Directory.CreateDirectory(Path.GetDirectoryName(damagedBackup.FilePath));
+            File.WriteAllText(damagedBackup.BackupPath, "{}");
+            bool stopped = false;
+            try { damagedBackup.Load(); } catch (IOException) { stopped = true; }
+            check(stopped && !File.Exists(damagedBackup.FilePath) && File.ReadAllText(damagedBackup.BackupPath) == "{}",
+                "唯一的自动备份不可读时停止启动，不创建空库覆盖备份");
+            CalendarNavigation(root, check);
             DateTime day = new DateTime(2026, 12, 26);
             check(new[] { "上一个儿童节的照片", "上个国庆记录", "上次中秋整理的资料" }.All(t => {
                 var prepared = TaskRecognition.Prepare(new TaskDraft { Text = t }, day, null);
@@ -146,6 +170,71 @@ namespace LightNote
                 }
             }
             finally { Thread.CurrentThread.CurrentCulture = previous; }
+        }
+
+        static void CalendarNavigation(string root, Action<bool,string> check)
+        {
+            var store = new NoteStore();
+            var note = store.CreateBlank();
+            var disk = new Persistence(Path.Combine(root, "calendar-navigation"));
+            var controller = new Controller(Application.Current, store, disk, null, false);
+            var host = controller.GetWindow(note);
+            try
+            {
+                var view = (FrameworkElement)host.Content;
+                Action layout = delegate {
+                    var size = new Size(Note.MinNoteWidth, Note.MinNoteHeight);
+                    view.Measure(size); view.Arrange(new Rect(size)); view.UpdateLayout();
+                };
+                Action<string> click = name => {
+                    layout();
+                    var button = Named<Button>(view, name);
+                    if (!button.IsEnabled) throw new InvalidOperationException(name);
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                };
+                Action<string> typeDate = text => {
+                    Named<TextBox>(view, "输入日期").Text = text;
+                    click("确认输入的日期");
+                };
+                DateTime today = DateTime.Today, future = new DateTime(today.Year + 2, 6, 15);
+                click("查看日期"); typeDate(Planner.DateKey(future));
+                var input = Named<TextBox>(view, "新增任务 1");
+                input.Text = "提交文档";
+                click("设置截止日期 1");
+                check(Visible<TextBlock>(view).Any(t => t.Text == "按 " + Planner.FormatDate(future, "yyyy.M.d") + " 计算"),
+                    "在未来日期设置截止日时，显示相对日期的计算基准");
+                click("次日 · " + Planner.DateKey(future.AddDays(1))); click("添加任务 1");
+                input.Text = "明天整理材料"; click("添加任务 1");
+                check(store.PlannerTasks.Count == 2 && store.PlannerTasks.All(t => t.StartDate == future &&
+                    t.DueDate == future.AddDays(1)) && Visible<PlannerBoard>(view).Single().LateCount == 0,
+                    "未来日期使用次日快捷项和文字明天得到同一天，新建任务不误报逾期");
+                click("设置截止日期 1"); typeDate("6.10");
+                check(note.Drafts.Single().DueOn == Planner.DateKey(future.AddYears(1).AddDays(-5)),
+                    "未来日期输入月日，选择任务日之后的下一次日期");
+                click("设置截止日期 1"); typeDate("下周一");
+                check(note.Drafts.Single().DueOn == Planner.DateKey(CalendarPanel.NextMonday(future)),
+                    "手输下周一也相对当前任务日计算，不以已有截止日为准");
+                click("查看日期"); click("今天 · " + Planner.DateKey(today));
+                check(host.SelectedDay == today, "未来日历中的查看日期快捷项仍指向实际今天");
+                click("查看日期"); typeDate(Planner.DateKey(today.AddDays(-8)));
+                bool browsingPast = host.SelectedDay == today.AddDays(-8);
+                click("设置截止日期 1"); click("明天 · " + Planner.DateKey(today.AddDays(1)));
+                click("回到今天");
+                check(browsingPast && host.SelectedDay == today && note.Drafts.Single().DueOn == Planner.DateKey(today.AddDays(1)),
+                    "可回看历史日期，从历史页设相对截止日按实际今天算，顶栏可返回今天");
+                host.PickDate(future, true, "截止日期", delegate { }, null, false); layout();
+                check(Named<TextBox>(view, "输入日期").Text == "" &&
+                    Visible<Button>(view).Any(b => b.Tag is DateTime && (DateTime)b.Tag == future),
+                    "只指定月份的任务仍打开原月份，不自动选中某一天");
+                click("关闭日期选择");
+                host.ShowTasks(DateTime.MaxValue.Date);
+                click("设置截止日期 1");
+                var panel = Visible<CalendarPanel>(view).Single();
+                check(Visible<Button>(panel).Count(b => !b.IsEnabled &&
+                    AutomationProperties.GetName(b) == "超出日期范围") == 2,
+                    "可表示的最后一天停用次日和下周一快捷项");
+            }
+            finally { controller.Exiting = true; host.Close(); controller.Dispose(); }
         }
     }
 }

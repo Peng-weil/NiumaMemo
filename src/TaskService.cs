@@ -47,6 +47,8 @@ namespace LightNote
         {
             var step = StepFor(noteId);
             if (step == null || step.Task == null) return "";
+            if (step.Stage != null && step.Stage.Done && !step.Task.Done && step.Task.NextStage == null)
+                return "阶段已完成，请勾选总任务";
             if (step.Stage != null) return (step.Stage.Done ? "已完成阶段：" : "已重开阶段：") + step.Stage.Text;
             return (step.RemovedIndex < 0 ? "已完成：" : "已删除：") + step.Task.Text;
         }
@@ -96,7 +98,13 @@ namespace LightNote
         }
         public Project CreateProject(string name, int color)
         {
-            var project = new Project { Name = Project.Validate(store, null, name, color), Color = color };
+            return CreateProject(new Project { Name = name, Color = color });
+        }
+        internal Project CreateProject(Project project)
+        {
+            if (project == null || Project.DefaultId(project.Id) == null || Project.Find(store, project.Id) != null)
+                throw new ArgumentException("项目已变化，请重新选择");
+            project.Name = Project.Validate(store, null, project.Name, project.Color);
             store.Projects.Add(project);
             Notify();
             return project;
@@ -125,30 +133,46 @@ namespace LightNote
             // Deleted tasks may be waiting in several notes' undo buffers.
             foreach (var step in undoByNote.Values)
                 if (step.Task != null && step.Task.ProjectId == project.Id) step.Task.ProjectId = null;
+            var remaining = new HashSet<string>(store.Projects.Select(p => p.Id));
             foreach (Note note in store.Notes)
             {
                 if (note.ProjectFilter == project.Id) note.ProjectFilter = null;
+                ProjectOrder.Prune(note, remaining);
                 foreach (TaskDraft draft in note.Drafts)
-                {
-                    if (draft.ProjectId != project.Id) continue;
-                    draft.ProjectId = null;
-                    draft.ProjectChosen = true;
-                }
+                    if (draft.ProjectId == project.Id) Project.Detach(draft);
             }
             Notify();
         }
         public List<PlannerTask> Add(IEnumerable<TaskDraft> drafts, DateTime day, string noteId)
         {
+            return Add(drafts, day, noteId, new List<Project>());
+        }
+        internal List<PlannerTask> Add(IEnumerable<TaskDraft> drafts, DateTime day, string noteId, IList<Project> newProjects)
+        {
             List<TaskDraft> valid = drafts.Where(d => !String.IsNullOrWhiteSpace(d.Text)).ToList();
+            // A project and its first task appear together, after the whole batch validates.
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<string>();
+            foreach (var project in newProjects)
+            {
+                if (project == null || Project.DefaultId(project.Id) == null || !ids.Add(project.Id) ||
+                    Project.Find(store, project.Id) != null)
+                    throw new ArgumentException("新增项目与现有项目冲突，请重新选择。");
+                project.Name = Project.Validate(store, null, project.Name, project.Color);
+                if (!names.Add(project.Name) || !valid.Any(d => d.ProjectId == project.Id))
+                    throw new ArgumentException("请核对新增项目及任务归属。");
+            }
             foreach (TaskDraft draft in valid)
             {
-                CheckProjectId(draft.ProjectId);
+                if (!ids.Contains(draft.ProjectId)) CheckProjectId(draft.ProjectId);
+                if (!MemoTag.Valid(draft.Tags)) throw new ArgumentException("请检查标签名称、分类和数量。");
                 DateTime date;
                 if (!String.IsNullOrEmpty(draft.DueOn) && !Planner.TryDate(draft.DueOn, day, out date)) throw new ArgumentException("截止日期无效");
                 if (!String.IsNullOrEmpty(draft.Repeat) && !Planner.IsRepeat(draft.Repeat)) throw new ArgumentException("重复方式无效");
                 if (!String.IsNullOrEmpty(draft.DueOn) && Planner.IsRepeat(draft.Repeat)) throw new ArgumentException("重复任务不能同时设置一次性截止日期");
             }
             List<PlannerTask> added = new List<PlannerTask>();
+            store.Projects.AddRange(newProjects);
             foreach (TaskDraft draft in valid)
             {
                 DateTime due; bool dated = Planner.TryDate(draft.DueOn, day, out due);
@@ -165,6 +189,12 @@ namespace LightNote
                                     List<PlanStage> stages, DateTime day, string noteId, string sourceTitle = null, string calendarLabel = null,
                                     string draftId = null)
         {
+            return SavePlan(existing, title, due, projectId, stages, day, noteId, sourceTitle, calendarLabel, draftId, null, null);
+        }
+        internal PlannerTask SavePlan(PlannerTask existing, string title, DateTime due, string projectId,
+            List<PlanStage> stages, DateTime day, string noteId, string sourceTitle, string calendarLabel,
+            string draftId, Project pendingProject, List<MemoTag> draftTags)
+        {
             if (existing != null)
             {
                 if (!store.PlannerTasks.Contains(existing) || (existing.NoteId ?? "") != (noteId ?? ""))
@@ -174,7 +204,15 @@ namespace LightNote
             }
             if (String.IsNullOrWhiteSpace(title)) throw new ArgumentException("请填写总任务名称。");
             if (due.Date == DateTime.MinValue) throw new ArgumentException("请设置总截止日。");
-            CheckProjectId(projectId);
+            if (pendingProject == null) CheckProjectId(projectId);
+            else
+            {
+                if (existing != null || pendingProject.Id != projectId || Project.DefaultId(projectId) == null ||
+                    Project.Find(store, projectId) != null)
+                    throw new ArgumentException("项目已有更新，请重新选择。");
+                pendingProject.Name = Project.Validate(store, null, pendingProject.Name, pendingProject.Color);
+            }
+            if (!MemoTag.Valid(draftTags)) throw new ArgumentException("请检查草稿标签。");
             // Validate a detached copy before changing any live task or cancelling recognition.
             List<PlanStage> prepared = PlanStage.Prepare(stages, due);
             PlannerTask task = existing ?? new PlannerTask { CreatedOn = Planner.DateKey(day), NoteId = noteId ?? "" };
@@ -197,16 +235,24 @@ namespace LightNote
             }
             if (!task.DueDate.HasValue) task.Order = NextOrder(task.NoteId, true);
             string deadline = Planner.DateKey(due);
+            string previousDue = task.DueOn;
             if (task.DueOn != deadline && !task.ProjectEvent) task.DateLabel = LocalTaskParser.WorkLabel(task.DateLabel);
             if (calendarLabel != null && !task.ProjectEvent) task.DateLabel = calendarLabel;
             task.Text = title.Trim();
             task.ProjectId = projectId;
             task.DueOn = deadline;
+            MemoTag.Reschedule(task, previousDue, calendarLabel);
             task.MonthOnly = task.Tentative = false;
             task.Stages = prepared;
             if (!String.IsNullOrEmpty(sourceTitle) && task.Text != sourceTitle && String.IsNullOrEmpty(task.OriginalText))
                 task.OriginalText = sourceTitle;
-            if (existing == null) store.PlannerTasks.Add(task);
+            if (existing == null)
+            {
+                if (draftTags != null) task.Tags = MemoTag.ForDate(draftTags, deadline);
+                // No observable project until its complete plan is valid.
+                if (pendingProject != null) store.Projects.Add(pendingProject);
+                store.PlannerTasks.Add(task);
+            }
             Notify();
             return task;
         }
@@ -221,8 +267,10 @@ namespace LightNote
         }
         static void CopyInsight(PlannerTask task, TaskDraft draft)
         {
-            if (draft.Insight == null) return;
             task.OriginalText = draft.OriginalText;
+            var tags = draft.Tags ?? MemoTag.Recognized(draft.Insight);
+            task.Tags = tags.Count == 0 && draft.Tags == null ? null : MemoTag.ForDate(tags, task.DueOn);
+            if (draft.Insight == null) return;
             task.Metric = draft.Insight.Metric;
             task.DateLabel = draft.Insight.DateLabel;
             task.MonthOnly = task.DueOn != null && draft.Insight.MonthOnly;
@@ -236,7 +284,8 @@ namespace LightNote
         {
             if (!store.PlannerTasks.Contains(task) || task.Done || task.Repeat != null || task.HasStages ||
                 result.Insight == null || result.Insight.NeedsDate || String.IsNullOrWhiteSpace(result.Text)) return false;
-            if (task.Text == result.Text && task.DueOn == result.DueOn && task.DateLabel == result.Insight.DateLabel &&
+            if (MemoTag.Same(MemoTag.Read(task), result.Tags ?? MemoTag.Recognized(result.Insight)) &&
+                task.Text == result.Text && task.DueOn == result.DueOn && task.DateLabel == result.Insight.DateLabel &&
                 task.Metric == result.Insight.Metric && task.MonthOnly == result.Insight.MonthOnly &&
                 task.Tentative == result.Insight.Tentative && task.ProjectEvent == result.Insight.ProjectEvent) return false;
             if ((task.DueOn == null) != (result.DueOn == null)) task.Order = NextOrder(task.NoteId, result.DueOn != null);
@@ -245,6 +294,15 @@ namespace LightNote
             CopyInsight(task, result);
             Notify();
             return true;
+        }
+
+        internal void SetTags(PlannerTask task, List<MemoTag> tags)
+        {
+            if (!store.PlannerTasks.Contains(task)) throw new ArgumentException("任务已变化，请重新打开。");
+            var next = MemoTag.Edited(MemoTag.Read(task), tags);
+            BeforeEdit(task);
+            task.Tags = next;
+            Notify();
         }
 
         public bool Rename(PlannerTask task, string text)
@@ -273,16 +331,23 @@ namespace LightNote
             return true;
         }
         public void SetDeadline(PlannerTask task, DateTime? date)
+        { SetDeadline(task, date, null); }
+
+        internal void SetDeadline(PlannerTask task, DateTime? date, TaskInsight schedule)
         {
             if (!store.PlannerTasks.Contains(task) || Planner.IsRepeat(task.Repeat)) return;
             if (task.HasStages && (!date.HasValue || task.Stages.Any(s => s.DueDate > date.Value.Date))) return;
             bool oldGroup = task.DueDate.HasValue; string value = date.HasValue ? Planner.DateKey(date.Value) : null;
-            if (task.DueOn == value && !task.MonthOnly) return;
+            // Confirming even the suggested day in the calendar makes it a firm deadline.
+            if (task.DueOn == value && !task.MonthOnly && !task.Tentative && schedule == null) return;
             BeforeEdit(task);
             if (oldGroup != date.HasValue) task.Order = NextOrder(task.NoteId, date.HasValue);
+            var previous = task.DueOn;
             task.DueOn = value;
-            if (!task.ProjectEvent) task.DateLabel = LocalTaskParser.WorkLabel(task.DateLabel);
-            if (task.MonthOnly || !date.HasValue) task.Tentative = false;
+            MemoTag.Reschedule(task, previous, schedule == null ? null : schedule.DateLabel);
+            if (!task.ProjectEvent && (previous != value || schedule != null))
+                task.DateLabel = schedule == null ? LocalTaskParser.WorkLabel(task.DateLabel) : schedule.DateLabel;
+            task.Tentative = date.HasValue && schedule != null && schedule.Tentative;
             task.MonthOnly = false;
             Notify();
         }
@@ -292,7 +357,13 @@ namespace LightNote
             if (!store.PlannerTasks.Contains(task) || task.HasStages || task.Repeat == repeat || day.Date < task.StartDate) return;
             if (repeat != null && !Planner.IsRepeat(repeat)) return;
             BeforeEdit(task);
-            if (task.DueDate.HasValue) { task.Order = NextOrder(task.NoteId, false); task.DueOn = null; task.MonthOnly = task.Tentative = false; }
+            if (task.DueDate.HasValue)
+            {
+                task.Order = NextOrder(task.NoteId, false);
+                var previous = task.DueOn;
+                task.DueOn = null; task.MonthOnly = task.Tentative = false;
+                MemoTag.Reschedule(task, previous, null);
+            }
             if (repeat != null && !task.ProjectEvent) task.DateLabel = null;
 
             // Keep the selected day's state when switching schedule. Completions
@@ -365,6 +436,18 @@ namespace LightNote
             if (source == null || target == null || source == target || source.Done || target.Done ||
                 (source.NoteId ?? "") != (target.NoteId ?? "") || source.DueDate.HasValue != target.DueDate.HasValue) return false;
             List<PlannerTask> ordered = OrderGroup(source.NoteId, source.DueDate.HasValue).OrderBy(t => t.Order).ToList();
+            if (source.DueDate.HasValue)
+            {
+                var note = store.Notes.FirstOrDefault(n => n.Id == source.NoteId);
+                if (note != null && !note.ManualDeadlineOrder)
+                {
+                    // Start from the visible order. Sorting a tie should not disable date ordering.
+                    ordered = WorkDates.ByDeadline(ordered).ToList();
+                    if (ordered.IndexOf(source) == ordered.IndexOf(target) + (after ? 1 : -1)) return true;
+                    note.ManualDeadlineOrder = WorkDates.Deadline(source) != WorkDates.Deadline(target) ||
+                        source.MonthOnly != target.MonthOnly || source.Tentative != target.Tentative;
+                }
+            }
             ordered.Remove(source); int index = ordered.IndexOf(target) + (after ? 1 : 0); ordered.Insert(index, source);
             long order = 0; foreach (PlannerTask task in ordered) task.Order = ++order;
             Notify(); return true;

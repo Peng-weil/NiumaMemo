@@ -39,6 +39,15 @@ namespace LightNote
             return String.IsNullOrWhiteSpace(filter) || filter == Unclassified ? null : filter;
         }
 
+        // Preserve a written draft as unclassified across filter changes. An
+        // empty input should take its next project from the active view.
+        internal static void Detach(TaskDraft draft)
+        {
+            draft.ProjectId = null;
+            draft.ProjectChosen = !String.IsNullOrWhiteSpace(draft.Text);
+            if (!draft.ProjectChosen) draft.OverrideForProject = null;
+        }
+
         internal static string Validate(NoteStore store, Project edited, string name, int color)
         {
             if (String.IsNullOrWhiteSpace(name)) throw new ArgumentException("请输入项目名称。");
@@ -80,8 +89,9 @@ namespace LightNote
             foreach (Note note in store.Notes)
             {
                 if (note.ProjectFilter != Unclassified && !ids.Contains(note.ProjectFilter)) note.ProjectFilter = null;
+                ProjectOrder.Prune(note, ids);
                 foreach (TaskDraft draft in note.Drafts)
-                    if (!ids.Contains(draft.ProjectId)) draft.ProjectId = null;
+                    if (draft.ProjectId != null && !ids.Contains(draft.ProjectId)) Detach(draft);
             }
         }
     }

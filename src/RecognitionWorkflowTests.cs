@@ -24,6 +24,7 @@ namespace LightNote
         }
         public static void Run(string root, Action<bool,string> check)
         {
+            Commands(root, check);
             var day = new DateTime(2026, 12, 25);
             var dir = Path.Combine(root, "recognition");
             var file = new Persistence(dir);
@@ -120,6 +121,103 @@ namespace LightNote
                     !File.Exists(Path.Combine(dir, "model.dpapi")), "设置面板默认离线，未输入密钥无法发送测试");
             }
             finally { service.Exiting = true; window.Close(); service.Dispose(); }
+        }
+
+        static void Commands(string root, Action<bool,string> check)
+        {
+            var day = new DateTime(2026, 12, 25);
+            var file = new Persistence(Path.Combine(root, "actions"));
+            var store = new NoteStore();
+            var note = store.CreateBlank();
+            using (var controller = new Controller(Application.Current, store, file, null, false, day))
+            {
+                var window = controller.GetWindow(note);
+                try
+                {
+                    var view = (FrameworkElement)window.Content;
+                    Action layout = delegate {
+                        view.Measure(new Size(344, 360)); view.Arrange(new Rect(0, 0, 344, 360)); view.UpdateLayout();
+                    };
+                    Func<TextBox> input = () => Find<TextBox>(view, "新增任务 1");
+                    Action<string> click = name => {
+                        layout();
+                        var button = Find<Button>(view, name);
+                        if (button == null || !button.IsEnabled || button.Visibility != Visibility.Visible)
+                            throw new Exception("操作按钮不可用 " + name + " / " + input().Text);
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                    };
+                    Action<string> enter = text => { input().Text = text; click("添加任务 1"); };
+                    window.ShowTasks(day); layout();
+                    const string phrase = "新建一个展览项目，年前尽量完成样册编写";
+                    input().Text = phrase; layout();
+                    check(!store.Projects.Any() && !store.PlannerTasks.Any() &&
+                        Find<Border>(view, "重要节点 春节前") != null && input().Text == phrase,
+                        "建项目并添加任务先预览日期和项目，打字时没有写入");
+                    click("添加任务 1");
+                    var first = store.PlannerTasks.Single();
+                    var project = store.Projects.Single();
+                    check(first.ProjectId == project.Id && project.Name == "展览" && first.Text == "完成样册编写" &&
+                        first.DueOn == "2027-02-05" && first.Tentative && first.DateLabel == "春节前" &&
+                        note.ProjectFilter == project.Id && first.OriginalText == phrase && input().Text == "" &&
+                        file.Load().PlannerTasks.Single().OriginalText == phrase, "离线一条指令建项目、归类、提取软截止日，保留原文并清空草稿");
+                    enter("新建一个展览项目，明天复核清单");
+                    check(store.Projects.Count == 1 && store.PlannerTasks.Count == 2 &&
+                        store.PlannerTasks.Last().Text == "复核清单" && store.PlannerTasks.Last().ProjectId == project.Id,
+                        "复用同名项目，既有任务不变");
+                    var second = store.PlannerTasks.Last();
+                    enter("把刚才那条改到后天"); click("确认指令");
+                    check(second.DueOn == "2026-12-27" && first.DueOn == "2027-02-05",
+                        "上一条只指当前输入框刚添加的单条任务，不按时间排序猜测");
+                    enter("把刚才那条改到年前"); click("确认指令");
+                    check(second.DateLabel == "春节前" && second.DueOn == "2027-02-05",
+                        "按节日改期会同步更新截止日和角标");
+                    enter("把上一条改到明天"); click("确认指令");
+                    check(second.DateLabel == null, "改回普通日期时清除节日角标");
+                    enter("新建一个布置项目");
+                    check(store.Projects.Count == 2 && note.ProjectFilter == store.Projects.Last().Id &&
+                        store.PlannerTasks.Count == 2, "仅新建项目会切换项目，不生成空待办");
+                    enter("展览：每天整理展柜");
+                    check(store.PlannerTasks.Last().Repeat == "daily" && store.PlannerTasks.Last().Text == "整理展柜" &&
+                        store.PlannerTasks.Last().ProjectId == project.Id, "项目简称和重复任务可一起输入");
+                    const string postpone = "把复核清单改到下周五";
+                    enter(postpone); click("取消指令");
+                    check(second.DueOn == "2026-12-26" && input().Text == postpone, "取消改期保留旧日和原始指令");
+                    click("添加任务 1"); click("确认指令");
+                    check(second.DueOn == "2027-01-01" && input().Text == "" && store.PlannerTasks.Count == 3,
+                        "改期只更新当前便签的目标任务");
+                    enter("把复核清单移到布置项目"); click("确认指令");
+                    check(second.ProjectId == store.Projects.Last().Id, "移动任务到已存在的项目");
+                    enter("把复核清单改名为现场复核"); click("确认指令");
+                    enter("把现场复核标记为完成"); click("确认指令");
+                    check(second.Done && controller.Tasks.CanUndoFor(note.Id) && controller.Tasks.UndoCompletion(note.Id) && !second.Done,
+                        "自然语言改名、完成可用，完成后仍能撤销");
+                    enter("把布置项目改名为布展"); click("确认指令");
+                    enter("把当前便签改名为现场工作"); click("确认指令");
+                    check(store.Projects.Last().Name == "布展" && note.Title == "现场工作" &&
+                        file.Load().Notes.Single().Title == "现场工作", "改项目名称和便签名称分别确认、分别持久化");
+                    enter("现场复核");
+                    enter("把现场复核标记为完成");
+                    check(store.PlannerTasks.Count == 4 && !second.Done && input().Text.Length > 0 &&
+                        Find<Button>(view, "确认指令") == null, "同名待办不盲选，指令留在输入框");
+                    enter("分阶段任务：月底提交材料；明天整理；后天校对");
+                    check(Find<TextBox>(view, "阶段名称 1").Text == "整理" &&
+                        Find<TextBox>(view, "阶段名称 2").Text == "校对", "新建分阶段指令预填阶段及日期");
+                    click("保存分阶段任务");
+                    check(store.PlannerTasks.Last().HasStages && store.PlannerTasks.Last().Text == "提交材料" &&
+                        store.PlannerTasks.Last().Stages.Count == 2 && input().Text.Length == 0, "阶段计划保存后消费指令，不重复添加");
+                    input().Text = "新建一个检查项目，明天开会"; click("保留原文 1"); click("添加任务 1");
+                    check(store.Projects.Count == 2 && store.PlannerTasks.Last().Text == "新建一个检查项目，明天开会" &&
+                        store.PlannerTasks.Last().DueOn == null, "保留原文时不创建项目、不执行操作");
+                    enter("删除任务现场复核");
+                    check(store.PlannerTasks.Count == 6 && input().Text.Length > 0, "即使明确要求删除，也不能删除重名待办");
+                    enter("显示全部项目");
+                    check(note.ProjectFilter == null && store.PlannerTasks.Count == 6 && input().Text == "", "指令可以回到全部项目");
+                    enter("删除任务提交材料"); click("确认指令");
+                    check(store.PlannerTasks.Count == 5 && controller.Tasks.UndoCompletion(note.Id) &&
+                        store.PlannerTasks.Single(t => t.Text == "提交材料").HasStages, "明确删除前需确认，撤销时保留所有阶段");
+                }
+                finally { controller.Exiting = true; window.Close(); }
+            }
         }
     }
 }

@@ -18,6 +18,7 @@ namespace LightNote
         [DataMember(EmitDefaultValue = false)] public string DueOn;
         [DataMember(EmitDefaultValue = false)] public string OriginalText;
         [DataMember(EmitDefaultValue = false)] public string DateLabel;
+        [DataMember(EmitDefaultValue = false)] internal List<MemoTag> Tags;
         [DataMember(EmitDefaultValue = false)] public string Metric;
         [DataMember(EmitDefaultValue = false)] public bool Tentative;
         [DataMember(EmitDefaultValue = false)] public bool MonthOnly;
@@ -58,6 +59,7 @@ namespace LightNote
         {
             if (String.IsNullOrWhiteSpace(Id)) Id = Guid.NewGuid().ToString("N");
             Text = Text ?? ""; NoteId = NoteId ?? ""; CreatedOn = Planner.DateKey(StartDate);
+            if (!MemoTag.Valid(Tags)) throw new SerializationException("任务标签格式有误。");
             if (Stages != null)
             {
                 Stages.RemoveAll(s => s == null);
@@ -142,8 +144,8 @@ namespace LightNote
             if (task.Repeat == "weekdays") return "周一至周五";
             if (!task.DueDate.HasValue) return task.ScheduleStart < day.Date ? "顺延 · " + FormatDate(task.ScheduleStart, "MM.dd") : "";
             DateTime due = task.DueDate.Value;
-            if (task.MonthOnly) return "计划截止 " + TaskRecognition.MonthText(due);
-            if (task.Tentative) return "计划截止日 " + FormatDate(due, "yyyy.M.d");
+            if (task.MonthOnly) return "截止日期 " + TaskRecognition.MonthText(due);
+            if (task.Tentative) return "截止日期 " + FormatDate(due, "yyyy.M.d");
             if (due < day.Date) return FormatDate(due, "MM.dd") + " · 逾期 " + (day.Date - due).Days + " 天";
             if (due == day.Date) return "今天截止";
             return FormatDate(due, due.Year == day.Year ? "MM.dd" : "yyyy.MM.dd") + " 截止";

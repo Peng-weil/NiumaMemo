@@ -25,7 +25,14 @@ namespace LightNote
         Border appMark, headerSplit, resizeMark, savedMark;
         readonly Dictionary<string, Border> indicators = new Dictionary<string, Border>();
         TextBlock title, saveText, toastText;
-        Button pin, dateButton, todayButton, undoButton, quickAction;
+        Grid captionSlot;
+        Button captionButton;
+        Border captionField;
+        TextBox captionInput;
+        FrameworkElement captionReturn;
+        string captionWarning;
+        Button pin, dateButton, todayButton, undoButton, viewAdded, quickAction;
+        PlannerTask outsideTask;
         readonly Dictionary<string, Button> tabs = new Dictionary<string, Button>();
         readonly DispatcherTimer toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         Border writing, toast, divider, footer;
@@ -48,7 +55,7 @@ namespace LightNote
             Left = note.Left < vr - 80 && note.Left + note.Width > vl + 80 ? note.Left : area.Left + 100;
             Top = note.Top >= vt && note.Top < vb - 80 ? note.Top : area.Top + 70;
             Build(); AttachFrame(); Render();
-            Deactivated += delegate { if (openCommands != null) CloseOverlay(false); };
+            Deactivated += delegate { FinishRename(false); if (openCommands != null) CloseOverlay(false); };
             Loaded += delegate { KeepReachable(); positioned = true; SaveGeometry(); if (overlay.Visibility != Visibility.Visible) FocusView(); };
             LocationChanged += delegate { if (positioned) SaveGeometry(); };
             SizeChanged += delegate { if (positioned) SaveGeometry(); };
@@ -57,7 +64,7 @@ namespace LightNote
             IsVisibleChanged += delegate
             {
                 if (IsVisible && positioned) { KeepReachable(); SaveGeometry(); }
-                if (!IsVisible) { board.CommitEditing(); if (planEditor == null) CloseOverlay(false); if (appearance != null) appearance.Close(); }
+                if (!IsVisible) { CommitEditing(); if (planEditor == null) CloseOverlay(false); if (appearance != null) appearance.Close(); }
             };
             PreviewKeyDown += OnKey;
             if (Note.View == "note") ShowNotes();
@@ -87,6 +94,7 @@ namespace LightNote
             appMark = new Border { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 7, 1), Background = Brushes.Transparent };
             appMark.Width = appMark.Height = 26;
+            System.Windows.Automation.AutomationProperties.SetName(appMark, "拖动便签");
             strip.Children.Add(appMark);
             foreach (string mode in new[] { "tasks", "note" })
             {
@@ -104,12 +112,21 @@ namespace LightNote
                 tabs[mode] = tab; indicators[mode] = indicator;
                 cell.Children.Add(tab); cell.Children.Add(indicator); strip.Children.Add(cell);
             }
-            var drag = new Grid { Margin = new Thickness(1, 3, 1, 0), Background = Brushes.Transparent, ToolTip = "拖动便签" };
-            Grid.SetColumn(drag, 1); header.Children.Add(drag);
+            captionSlot = new Grid { Margin = new Thickness(1, 3, 1, 0), Background = Brushes.Transparent, ToolTip = "拖动便签" };
+            Grid.SetColumn(captionSlot, 1); header.Children.Add(captionSlot);
             title = Ui.Text(Note.DisplayTitle, 11.5, "#686967");
-            title.TextTrimming = TextTrimming.CharacterEllipsis; title.HorizontalAlignment = HorizontalAlignment.Center;
-            title.Margin = new Thickness(5, 0, 5, 0); title.IsHitTestVisible = false; drag.Children.Add(title);
-            drag.SizeChanged += delegate { UpdateCaption(drag.ActualWidth); };
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            captionButton = Ui.Button("", "重命名便签", Rename);
+            captionButton.Content = title;
+            captionButton.HorizontalAlignment = HorizontalAlignment.Center;
+            captionButton.VerticalAlignment = VerticalAlignment.Center;
+            captionButton.Padding = new Thickness(4, 1, 4, 1);
+            captionButton.MinHeight = 24;
+            // Start capturing before ButtonBase does. Keyboard and accessibility
+            // activation still invoke the normal Click action.
+            captionButton.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+            { BeginGesture(FramePart.Move, e, true); };
+            captionSlot.Children.Add(captionButton);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 3, 7, 0) };
             todayButton = Ui.Button("今天", "回到今天", delegate { if (OpenArchive != null) ShowNotes(); else ShowTasks(DateTime.Today); });
@@ -178,6 +195,15 @@ namespace LightNote
             undoButton = Ui.Button("撤销", "撤销上次完成或删除", delegate { controller.Tasks.UndoCompletion(Note.Id); });
             undoButton.FontSize = 12; undoButton.MinHeight = 28; undoButton.Padding = new Thickness(7, 2, 0, 2);
             Grid.SetColumn(undoButton, 1); message.Children.Add(undoButton);
+            viewAdded = Ui.Button("查看", "查看刚保存的任务", delegate {
+                var task = outsideTask;
+                DismissNotice();
+                if (task == null || !controller.Store.PlannerTasks.Contains(task) || task.NoteId != Note.Id) return;
+                RevealProject(task);
+            });
+            viewAdded.Visibility = Visibility.Collapsed;
+            viewAdded.FontSize = 12; viewAdded.MinHeight = 28; viewAdded.Padding = undoButton.Padding;
+            Grid.SetColumn(viewAdded, 1); message.Children.Add(viewAdded);
             toast = new Border { Margin = new Thickness(16, 2, 16, 3), Padding = new Thickness(10, 3, 10, 3), CornerRadius = new CornerRadius(8), Visibility = Visibility.Collapsed, Child = message };
             Place(toast, 3);
             toastTimer.Tick += delegate { DismissNotice(); };
@@ -215,8 +241,7 @@ namespace LightNote
             resizeMark.Child = Ui.Glyph("corner", palette.Muted, 13);
             savedMark.Child = Ui.Glyph("check", palette.Key == "dark" ? "#6DDD9E" : "#16834F", 15);
             headerSplit.Background = Ui.Brush(palette.Line);
-            UpdateCaption(((Grid)title.Parent).ActualWidth);
-            todayButton.Foreground = undoButton.Foreground = Ui.Brush(palette.Accent);
+            todayButton.Foreground = undoButton.Foreground = viewAdded.Foreground = Ui.Brush(palette.Accent);
             todayButton.Background = toast.Background = divider.Background = footer.BorderBrush = Ui.Brush(palette.Line);
             toastText.Foreground = Ui.Brush(palette.Ink);
             minimize.ToolTip = "收起这张便签，可从托盘的便签列表恢复";
@@ -240,6 +265,14 @@ namespace LightNote
         }
         void OnKey(object sender, KeyEventArgs e)
         {
+            // A native file picker can restore keyboard focus to the note under the modal dialog.
+            if (controller.ArchiveOpen)
+            {
+                e.Handled = true;
+                var dialog = OwnedWindows.OfType<ArchiveWindow>().FirstOrDefault();
+                if (dialog != null && e.Key == Key.Escape && !e.IsRepeat) dialog.DismissIfIdle();
+                return;
+            }
             if (gesture != FramePart.None) return;
             if (overlay.Visibility == Visibility.Visible)
             {
@@ -255,16 +288,23 @@ namespace LightNote
                 }
                 return;
             }
+            if (HandleCaptionKey(e.Key)) { e.Handled = true; return; }
+            if (e.Key == Key.Escape && appearance != null && appearance.IsVisible)
+            {
+                appearance.Close(); e.Handled = true; return;
+            }
+            if (captionInput != null && e.Key == Key.Tab) return;
             if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None && doubleTab.Press(DateTime.UtcNow, e.IsRepeat))
             { QuickAction(); e.Handled = true; return; }
             if (e.Key != Key.Tab) doubleTab.Reset();
             if (e.Key == Key.N && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             { if (!e.IsRepeat) controller.NewNote(); e.Handled = true; return; }
-            if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && OpenArchive == null)
+            if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && OpenArchive == null && !board.HasFocusedTask)
             { if (!e.IsRepeat) Rename(); e.Handled = true; return; }
             if (e.Key == Key.P && Keyboard.Modifiers == ModifierKeys.Control) { FocusComposer(); projects.Open(); e.Handled = true; return; }
             if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control) { FocusComposer(); e.Handled = true; }
-            if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) { board.CommitEditing(); controller.Flush(); e.Handled = true; }
+            if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
+            { FinishRename(true); board.CommitEditing(); controller.Flush(); e.Handled = true; }
             if (e.Key == Key.Escape && Note.View != "tasks") { FocusComposer(); e.Handled = true; }
         }
         void FocusView()
@@ -274,6 +314,7 @@ namespace LightNote
         }
         void SelectView(string mode)
         {
+            FinishRename(false);
             bool change = Note.View != mode;
             Note.View = mode;
             more.ToolTip = "便签菜单 · 便签列表、存档与同步、使用指引";
@@ -284,9 +325,9 @@ namespace LightNote
             if (mode != "tasks") DismissNotice();
             StyleTabs(); UpdateDateLabel(); UpdateQuickAction();
             if (change) controller.Changed();
-            if (IsVisible) Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { if (!overlay.IsVisible) FocusView(); }));
+            if (IsVisible) Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { if (!overlay.IsVisible && captionInput == null) FocusView(); }));
         }
-        public void CommitEditing() { board.CommitEditing(); }
+        public void CommitEditing() { FinishRename(false); board.CommitEditing(); }
         public void FocusComposer()
         {
             if (!LeavePopup()) return;
@@ -304,17 +345,16 @@ namespace LightNote
         }
         public void ShowTasks(DateTime day)
         {
+            if (day.Date != selectedDay && toastTimer != null) DismissNotice();
             selectedDay = day.Date; followToday = selectedDay == DateTime.Today;
             UpdateDateLabel(); RefreshPlanner(); composer.ApplyAppearance();
         }
-        internal void RefreshCaption() { UpdateCaption(((Grid)title.Parent).ActualWidth); }
-        void UpdateCaption(double space)
+        internal void RefreshCaption()
         {
-            bool named = (controller.Store.DesktopNotes.Skip(1).Any() ||
-                (Note.DisplayTitle != "便签" && Note.DisplayTitle != "任务")) && space >= 36;
+            Title = "牛马备忘录 · " + Note.DisplayTitle;
             title.Text = Note.DisplayTitle;
-            ((Grid)title.Parent).ToolTip = Note.DisplayTitle + " · F2 重命名，拖动顶栏移动";
-            title.Visibility = named ? Visibility.Visible : Visibility.Collapsed;
+            captionButton.ToolTip = Note.DisplayTitle + "\n单击或按 F2 改名，按住拖动便签";
+            captionButton.Visibility = captionInput == null && OpenArchive == null ? Visibility.Visible : Visibility.Collapsed;
             appMark.ToolTip = "牛马备忘录 · " + Note.DisplayTitle + "\n按住图标或顶栏空白处拖动";
         }
         static int HeaderMode(double width) { return width < 406 ? 0 : width < 490 ? 1 : 2; }
@@ -326,18 +366,23 @@ namespace LightNote
             appMark.Visibility = Visibility.Visible;
             var dateRow = new StackPanel { Orientation = Orientation.Horizontal };
             string pattern = level == 2 ? "yyyy.MM.dd" : selectedDay.Year == DateTime.Today.Year ? "MM.dd" : "yy.MM.dd";
-            var digits = Ui.Text(Planner.FormatDate(selectedDay, pattern), 12.5, palette.Muted); digits.FontFamily = Ui.Figures;
+            bool compactYear = level == 0 && selectedDay.Year != DateTime.Today.Year;
+            var digits = Ui.Text(Planner.FormatDate(selectedDay, pattern), compactYear ? 11.5 : 12.5, palette.Muted); digits.FontFamily = Ui.Figures;
             dateRow.Children.Add(digits);
             string weekday = selectedDay.ToString("ddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
             if (level > 0) dateRow.Children.Add(Ui.Text(" " + weekday, 11.5, palette.Muted));
-            dateRow.Children.Add(Ui.Glyph("down", palette.Muted, 12)); dateButton.Content = dateRow;
+            if (!compactYear) dateRow.Children.Add(Ui.Glyph("down", palette.Muted, 12));
+            dateButton.Content = dateRow;
             dateButton.ToolTip = Planner.FormatDate(selectedDay, "yyyy.MM.dd") + " " + weekday + " · 查看日期";
-            dateButton.Visibility = headerSplit.Visibility = Note.View == "note" ? Visibility.Collapsed : Visibility.Visible;
+            bool fitEditor = captionInput != null && level < 2;
+            dateButton.Visibility = Note.View == "note" || fitEditor ? Visibility.Collapsed : Visibility.Visible;
+            headerSplit.Visibility = level == 0 && !today ? Visibility.Collapsed : dateButton.Visibility;
             bool archived = OpenArchive != null;
-            todayButton.Visibility = archived || (!today && Note.View == "tasks") ? Visibility.Visible : Visibility.Collapsed;
+            todayButton.Visibility = archived || (!today && Note.View == "tasks" && !fitEditor) ? Visibility.Visible : Visibility.Collapsed;
             todayButton.Content = archived ? "‹ " + OpenArchive.JournalDate + " 日志" : "今天";
             todayButton.ToolTip = archived ? "返回当前便签的笔记" : "回到今天";
             System.Windows.Automation.AutomationProperties.SetName(todayButton, (string)todayButton.ToolTip);
+            RefreshCaption();
         }
 
         int undoRevision;
@@ -355,22 +400,44 @@ namespace LightNote
         public void Notice(string message, bool undo = false)
         {
             toastTimer.Stop(); toastText.Text = message;
+            outsideTask = null; viewAdded.Visibility = Visibility.Collapsed;
             undoButton.Visibility = undo ? Visibility.Visible : Visibility.Collapsed;
             toast.Visibility = Visibility.Visible; toastTimer.Start();
         }
-        void DismissNotice() { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; }
-        public void AfterAdd(List<PlannerTask> tasks)
+        void DismissNotice() { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; outsideTask = null; }
+        internal void RevealProject(PlannerTask task)
+        {
+            if (!Project.Matches(Note.ProjectFilter, task.ProjectId))
+                FilterProjects(task.ProjectId ?? (controller.Store.Projects.Count == 0 ? null : Project.Unclassified));
+            board.Reveal(task);
+        }
+
+        public void AfterAdd(List<PlannerTask> tasks, List<Project> created = null, bool explicitRoute = false)
         {
             bool firstTask = showFirstTaskTip;
             showFirstTaskTip = false;
+            bool newProject = created != null && created.Count != 0;
+            // Keep a view switch made while a draft was open. Explicit
+            // destinations, however, must be visible immediately on submit.
+            if (tasks.Count == 1 && newProject) FilterProjects(tasks[0].ProjectId);
+            else if (tasks.Count == 1 && explicitRoute && !Project.Matches(Note.ProjectFilter, tasks[0].ProjectId))
+                FilterProjects(tasks[0].ProjectId ?? (controller.Store.Projects.Count == 0 ? null : Project.Unclassified));
+            else if (tasks.Count > 1 && tasks.Any(t => !Project.Matches(Note.ProjectFilter, t.ProjectId)))
+                FilterProjects(null);
             int notShown = tasks.Count(t => !Planner.IsPending(t, selectedDay));
-            int outside = tasks.Count(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
+            var outside = tasks.FirstOrDefault(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
             var last = tasks.LastOrDefault(t => Planner.IsPending(t, selectedDay) && Project.Matches(Note.ProjectFilter, t.ProjectId));
             if (last != null) board.Reveal(last);
-            if (outside > 0)
-                Notice(tasks.Count == 1 ? "已添加到「" + ProjectName(tasks[0].ProjectId) + "」" : "已保存，另有 " + outside + " 条在其他分类中");
+            if (outside != null)
+            {
+                Notice("已添加到「" + ProjectName(outside.ProjectId) + "」");
+                if (Planner.IsPending(outside, selectedDay))
+                { outsideTask = outside; viewAdded.Visibility = Visibility.Visible; }
+            }
             else if (notShown > 0) Notice("已保存，周一显示 " + notShown + " 条重复任务");
-            else if (firstTask) Notice("点文字编辑，勾右侧方框完成，右键查看更多操作");
+            else if (newProject) Notice(tasks.Count == 1 ? "已新建「" + created[0].Name + "」并添加任务" :
+                "已新建 " + created.Count + " 个项目，添加 " + tasks.Count + " 条任务");
+            else if (firstTask) Notice("点文字编辑，勾右侧方框完成，右键可编辑标签");
         }
         public void DayChanged(DateTime day)
         {
@@ -448,7 +515,12 @@ namespace LightNote
             if (editingNote == note || (note.JournalDate != null && note.JournalDate == editingNote.JournalDate)) LoadEditor(note);
         }
         public void PickDate(DateTime initial, bool canClear, string label, Action<DateTime?> choose, IInputElement focus, bool hasSelection = true)
-        { CalendarPanel panel = new CalendarPanel(controller.Store, palette, initial, label, canClear, delegate(DateTime? value) { CloseOverlay(true); choose(value); }, delegate { CloseOverlay(true); }, hasSelection, Note); ShowOverlay(panel, 316, focus); }
+        {
+            var panel = new CalendarPanel(controller.Store, palette, initial, label, canClear,
+                delegate(DateTime? value) { CloseOverlay(true); choose(value); },
+                delegate { CloseOverlay(true); }, hasSelection, Note, controller.SchedulingDay(selectedDay));
+            ShowOverlay(panel, 316, focus);
+        }
         void ShowOverlay(FrameworkElement content, double width, IInputElement focus, TextBox initialField = null)
         {
             if (planEditor != null && overlay.Children.Count == 1 && (content is CalendarPanel || content is ProjectPicker))
@@ -466,6 +538,8 @@ namespace LightNote
             if (calendar != null) calendar.FitInto(available);
             var projectPicker = content as ProjectPicker;
             if (projectPicker != null) projectPicker.FitInto(available);
+            var tagEditor = content as TagEditor;
+            if (tagEditor != null) tagEditor.FitInto(available);
             if (content is StackPanel && available < 320)
             {
                 var compactMenu = (StackPanel)content;
@@ -542,36 +616,70 @@ namespace LightNote
 
         internal void Rename()
         {
-            if (!LeavePopup()) return;
-            var panel = MenuPanel("便签名称");
-            TextBox input = Ui.Input("便签名称", Note.Title, 14, palette.Ink);
-            input.MaxLength = 80;
-            var field = new Border { Margin = new Thickness(6, 8, 6, 5), Padding = new Thickness(8, 5, 8, 5),
-                BorderThickness = new Thickness(1), BorderBrush = Ui.Brush(palette.Line),
-                CornerRadius = new CornerRadius(5), Child = input };
-            input.GotKeyboardFocus += delegate { field.BorderBrush = Ui.Brush(palette.Muted); };
-            input.LostKeyboardFocus += delegate { field.BorderBrush = Ui.Brush(palette.Line); };
-            panel.Children.Add(field);
-            var error = Ui.Text("", 12, palette.Muted); error.Margin = new Thickness(7, 0, 7, 6);
-            panel.Children.Add(error);
-            Action save = delegate
+            if (OpenArchive != null || !LeavePopup()) return;
+            if (captionInput != null) { captionInput.SelectAll(); captionInput.Focus(); return; }
+            doubleTab.Reset();
+            captionReturn = Keyboard.FocusedElement as FrameworkElement;
+            var row = TwoColumns();
+            captionInput = Ui.Input("便签名称", Note.Title, 12.5, palette.Ink);
+            captionInput.MaxLength = 80;
+            captionInput.ToolTip = "回车保存，Esc 取消";
+            captionInput.TextChanged += delegate { ClearCaptionWarning(); };
+            captionInput.Margin = new Thickness(6, 0, 2, 0);
+            row.Children.Add(captionInput);
+            var confirm = Ui.IconButton("check", "保存便签名称", palette.Key == "dark" ? "#6DDD9E" : "#16834F",
+                delegate { FinishRename(true); });
+            confirm.Width = confirm.Height = confirm.MinHeight = 22;
+            Grid.SetColumn(confirm, 1); row.Children.Add(confirm);
+            captionField = new Border { Margin = new Thickness(5, 0, 5, 0), Height = 26, MaxWidth = 240,
+                BorderThickness = new Thickness(1), BorderBrush = Ui.Brush(palette.Muted), Background = Ui.Brush(palette.Paper),
+                CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Child = row };
+            captionField.IsKeyboardFocusWithinChanged += delegate(object sender, DependencyPropertyChangedEventArgs e)
+            { if (sender == captionField && !(bool)e.NewValue) FinishRename(false); };
+            captionSlot.Children.Add(captionField);
+            UpdateDateLabel();
+            captionSlot.UpdateLayout();
+            captionInput.SelectAll(); captionInput.Focus();
+        }
+
+        void ClearCaptionWarning()
+        {
+            if (captionWarning != null && toastText.Text == captionWarning) DismissNotice();
+            captionWarning = null;
+        }
+
+        internal bool HandleCaptionKey(Key key)
+        {
+            if (captionInput == null || (key != Key.Enter && key != Key.Escape)) return false;
+            FinishRename(true, key == Key.Escape);
+            return true;
+        }
+
+        void FinishRename(bool restoreFocus, bool cancel = false)
+        {
+            if (captionInput == null) return;
+            ClearCaptionWarning();
+            string value = captionInput.Text.Trim();
+            if (!cancel && value != Note.Title)
             {
-                string value = input.Text.Trim();
-                if (value.Length == 0) { error.Text = "请输入便签名称"; input.Focus(); return; }
-                if (controller.Store.DesktopNotes.Any(n => n != Note &&
-                    String.Equals(n.Title, value, StringComparison.CurrentCultureIgnoreCase)))
-                { error.Text = "已有同名便签，请换个名称"; input.Focus(); return; }
-                Note.Title = value; Title = "牛马备忘录 · " + Note.DisplayTitle;
-                UpdateCaption(((Grid)title.Parent).ActualWidth);
-                controller.Changed(); CloseOverlay(true);
-            };
-            var confirm = Ui.Button("保存", "保存便签名称", save);
-            confirm.Foreground = Ui.Brush(palette.Paper); confirm.Background = Ui.Brush(palette.Accent);
-            confirm.HorizontalAlignment = HorizontalAlignment.Right;
-            confirm.Margin = new Thickness(6, 0, 6, 1);
-            panel.Children.Add(confirm);
-            input.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { save(); e.Handled = true; } };
-            ShowOverlay(panel, 270, null, input);
+                bool duplicate = controller.Store.DesktopNotes.Any(n => n != Note &&
+                    String.Equals(n.Title, value, StringComparison.CurrentCultureIgnoreCase));
+                if (value.Length == 0 || duplicate)
+                {
+                    string message = duplicate ? "已有同名便签，请换个名称" : "请输入便签名称";
+                    Notice(message);
+                    if (restoreFocus) { captionWarning = message; captionInput.SelectAll(); captionInput.Focus(); return; }
+                }
+                else { Note.Title = value; controller.Changed(); }
+            }
+            var back = captionReturn;
+            var field = captionField;
+            captionInput = null; captionField = null; captionReturn = null;
+            captionSlot.Children.Remove(field);
+            UpdateDateLabel();
+            if (!restoreFocus || !IsActive) return;
+            if (back != null && back.IsVisible && back.IsDescendantOf(this) && back.Focus()) return;
+            FocusView();
         }
         public void ShowAppearance()
         { if (appearance != null) { appearance.Activate(); return; } appearance = new AppearanceWindow(controller, this) { Owner = this, Topmost = Topmost }; appearance.Closed += delegate { appearance = null; }; appearance.PositionNear(this); appearance.Show(); }

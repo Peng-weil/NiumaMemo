@@ -42,6 +42,9 @@ namespace LightNote
         }
         static void WriteVerified(string path, ArchiveDocument doc, string password, byte[] expected)
         {
+            // Older clients must refuse tagged files rather than drop fields on write.
+            if (doc.Data.Tasks.Any(t => t.Tags != null) || doc.Data.Notes.Any(n => n.Drafts.Any(d => d.Tags != null || d.OverrideForProject != null)))
+                doc.Format = 2;
             byte[] raw = ArchiveJson.Bytes(doc);
             ArchiveFile.Write(path, raw, password, expected);
             if (!ArchiveFile.Decode(ArchiveFile.Read(path), password).SequenceEqual(raw))

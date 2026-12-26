@@ -95,6 +95,9 @@ namespace LightNote
                 check(task.Stages[1].Text == "完成初稿" && task.Stages[0].Done, "编辑阶段后放弃修改，原内容和完成状态保持不变");
                 tick("完成阶段：完成初稿"); tick("完成阶段：定稿");
                 check(task.NextStage == null && !task.Done && board.EarliestLabel == "最早 1.10", "所有阶段勾完仍保留总任务截止日");
+                check(Visible<TextBlock>(view).Any(t => t.Text == "请勾选总任务") &&
+                    controller.Tasks.CompletionMessageFor(note.Id).Contains("请勾选总任务"),
+                    "最后一个阶段完成时，列表和可撤销提示均说明总任务仍需确认");
                 tick("完成：写完活动方案");
                 check(task.Done && board.PendingCount == 0 && controller.Tasks.UndoCompletion() && !task.Done && task.NextStage == null,
                     "最后独立确认总任务，撤销总任务完成保留阶段进度");
@@ -114,6 +117,8 @@ namespace LightNote
                 check(bounds.Contains(split) && split.Left >= 44 && split.Left < 70,
                     "从任务标题右击时菜单跟随鼠标，完成框右移不改变弹出位置");
                 click("拆为分阶段任务");
+                check((string)button("保存分阶段任务").Content == "保存阶段" &&
+                    Visible<TextBlock>(view).Any(t => t.Text == "拆分任务"), "拆分原任务时清楚标明原位保存");
                 field("阶段名称 1").Text = "下周日之前准备附件"; field("总任务").Text = "1.10号前准备材料";
                 click("保存分阶段任务");
                 check(store.PlannerTasks.Count == 3 && ordinary.HasStages && ordinary.DueOn == "2027-01-10" &&

@@ -73,6 +73,20 @@ namespace LightNote
                   Due("交材料，截止日期：12.10", day, "2027-12-10") && Due("2028-02-29更新材料", day, "2028-02-29"),
                   "Relative dates and explicit solar dates resolve from the chosen day, without inferred holiday labels.");
 
+            check(new[] { "1.10号前校对", "1/10日之前校对", "2027.01.10号前校对", "2027年1.10前校对", "明年1.10前校对" }
+                    .Select(s => LocalTaskParser.Parse(s, day)).All(x => x != null && x.Title == "校对" && x.DueOn == "2027-01-10") &&
+                  Due("元旦节之前交报告", day, "2026-12-31", "元旦前") &&
+                  LocalTaskParser.Parse("元旦节之前交报告", day).Title == "交报告" &&
+                  Undated("核对 v1.10号前的变更", day) && Undated("版本号 1.10号前确认", day),
+                  "数字日期可带日或号，元旦节按节前计算，保留版本号和普通小数");
+            check(new[] { "汇总6月15日的会议纪要", "整理六月中旬的会议纪要", "整理下周五的会议材料",
+                      "不在周五前交报告", "不要在周五提交", "周五之前不要提交", "下周五后再提交", "下周五之前的材料整理" }
+                      .All(s => Undated(s, day)) &&
+                  Due("不晚于周五交付", day, "2026-12-25") && Due("周五前别忘记交稿", day, "2026-12-25") &&
+                  Due("明天后台上线", day, "2026-12-26") && LocalTaskParser.Parse("明晚开会", day).Title == "明晚开会" &&
+                  LocalTaskParser.Parse("明天汇总6月15日的会议纪要", day).Title == "汇总6月15日的会议纪要",
+                  "记录所属日期、禁令及起始条件留在原文，真正的交付日期照常生效");
+
             var paper = LocalTaskParser.Parse("争取在下周五前发表SCI期刊论文 2 篇，IF ≥ 3.5", day);
             var budget = LocalTaskParser.Parse("计划六月中旬申请经费不少于 2.5 万元", day);
             var percent = LocalTaskParser.Parse("验收合格率≥90%", day);

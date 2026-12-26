@@ -47,6 +47,22 @@ namespace LightNote
             service.SetDeadline(task,null); file.Save(data);
             reloaded = file.Load().PlannerTasks.Single();
             check(reloaded.DueOn == null && reloaded.DateLabel == "里程碑7" && reloaded.OriginalText == sample, "清除日期仍可保留工作节点和原文");
+            var approximate = service.Add(new[] { TaskRecognition.Prepare(
+                new TaskDraft { Text = "六月中旬核对清单" }, day, null) }, day, "id").Single();
+            bool estimated = approximate.Tentative && !approximate.MonthOnly && approximate.DueOn == "2027-06-15";
+            service.SetDeadline(approximate, new DateTime(2027, 6, 12));
+            file.Save(data);
+            reloaded = file.Load().PlannerTasks.Single(t => t.Id == approximate.Id);
+            check(estimated && !reloaded.Tentative && reloaded.DueOn == "2027-06-12" &&
+                Planner.DueLabel(reloaded, new DateTime(2027, 6, 13)).Contains("逾期 1 天"),
+                "手动改期使估算日期变成确定日期，重开后按新日期提示逾期");
+            var holiday = service.Add(new[] { TaskRecognition.Prepare(
+                new TaskDraft { Text = "春节前尽量整理清单" }, day, null) }, day, "id").Single();
+            bool softHoliday = holiday.Tentative && holiday.DateLabel == "春节前";
+            service.SetDeadline(holiday, holiday.DueDate);
+            check(softHoliday && !holiday.Tentative && holiday.DateLabel == "春节前" &&
+                Planner.DueLabel(holiday, new DateTime(2027, 2, 6)).Contains("逾期 1 天"),
+                "手动确认同一建议日期启用逾期提醒，保留匹配的节日标签");
             var fake = new ModelClientTests.Offline();
             using (var http = new HttpClient(fake))
             {

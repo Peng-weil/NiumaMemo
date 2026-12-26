@@ -185,7 +185,7 @@ namespace LightNote
             var menu = CommandList();
             if (dated)
             {
-                var hint = Ui.Text("重复后会取消原截止日", 11, palette.Muted);
+                var hint = Ui.Text("重复后会取消原截止日期", 11, palette.Muted);
                 hint.Margin = new Thickness(8, 4, 3, 5); menu.Children.Add(hint);
             }
             foreach (string rule in new string[] { null, "daily", "weekdays" })
@@ -209,6 +209,7 @@ namespace LightNote
             if (!String.IsNullOrWhiteSpace(task.OriginalText) && !String.Equals(task.OriginalText, task.Text, StringComparison.Ordinal))
                 Command(menu, "note", "查看原文", delegate { ShowTaskOriginal(task.OriginalText, back); });
             Command(menu, "projects", "设置项目", delegate { AssignProject(task, back); });
+            Command(menu, "tag", "编辑标签", delegate { EditTags(task, back); }, "添加、修改或隐藏时间标签和节点标签");
             if (!task.HasStages && !Planner.DoneOn(task, selectedDay) && task.Repeat == null)
                 Command(menu, "calendar", "截止日期", schedule);
             if (!task.HasStages && task.ScheduleStart <= selectedDay && (!Planner.DoneOn(task, selectedDay) || task.Repeat != null))

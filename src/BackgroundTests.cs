@@ -30,6 +30,18 @@ namespace LightNote
             internal CancellationToken Token;
             internal readonly TaskCompletionSource<HttpResponseMessage> Response = new TaskCompletionSource<HttpResponseMessage>();
 
+            internal void SuggestProject(string name, string body)
+            {
+                string value = "{\"title\":\"" + body + "\",\"dateLabel\":null,\"metric\":null,\"dueOn\":null," +
+                    "\"tentative\":false,\"timeText\":null,\"timeKind\":\"none\",\"command\":{\"action\":\"add\"," +
+                    "\"projectName\":\"" + name + "\",\"target\":null,\"value\":\"" + body + "\",\"createProject\":true}}";
+                string json = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"" +
+                    value.Replace("\"", "\\\"") + "\"}}]}";
+                Response.SetResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                });
+            }
+
             // All fields are fixed test strings. Deliver even after cancellation to
             // simulate a provider that returned while the user was editing.
             internal void Reply(string metric, string time = null, string due = null)
@@ -285,6 +297,48 @@ namespace LightNote
                 persisted.All(t => t.Id != stale["删除"].Id) &&
                 persisted.Single(t => t.Id == stale["清除配置"].Id).DueOn == null,
                 "迟到的结果不覆盖改名、改期和完成状态，不恢复已删任务，清除配置后不回写");
+
+            int oldCount = store.PlannerTasks.Count;
+            const string natural = "另开一个名叫春展的项目，明天核对两份清单";
+            click("设置项目 1"); click("未分类");
+            input().Text = natural; click("添加任务 1");
+            var intent = offline.Request(natural);
+            click("添加任务 1");
+            intent.SuggestProject("春展", "明天核对两份清单");
+            Wait(() => (string)Find<Button>(content, "AI 识别 1").Content == "AI ✓", "操作预览");
+            check(store.PlannerTasks.Count == oldCount && !store.Projects.Any(p => p.Name == "春展") &&
+                input().Text == natural, "AI 操作识别期间重复回车不提交裸指令，候选不提前写入项目");
+            click("添加任务 1"); Drain();
+            var created = store.PlannerTasks.Last();
+            check(created.ProjectId == store.Projects.Single(p => p.Name == "春展").Id &&
+                created.Text == "核对两份清单" && created.OriginalText == natural && created.DueOn == "2026-01-13" &&
+                store.PlannerTasks.Count == oldCount + 1 && controller.RecognitionStatus(created) == null,
+                "手选未分类后确认 AI 候选，正确新建项目、任务并按原文计算日期，不重复调用");
+            const string redirected = "另开一个名为平面的项目，明天交样稿";
+            input().Text = redirected; click("添加任务 1");
+            offline.Request(redirected).SuggestProject("平面", "明天交样稿");
+            Wait(() => (string)Find<Button>(content, "AI 识别 1").Content == "AI ✓", "AI 项目改选预览");
+            click("设置项目 1"); click("未分类"); click("添加任务 1"); Drain();
+            var changed = store.PlannerTasks.Last();
+            check(changed.ProjectId == null && changed.Text == "交样稿" && changed.DueOn == "2026-01-13" &&
+                changed.OriginalText == redirected && !store.Projects.Any(p => p.Name == "平面"),
+                "AI 候选出现后手选未分类，保留日期、正文和来源，不创建多余项目");
+            const string later = "另开一个名为夏展的项目，校验两台设备";
+            input().Text = later; click("添加任务 1");
+            var delayed = offline.Request(later);
+            input().Text = "替换了输入内容";
+            delayed.SuggestProject("夏展", "校验两台设备"); Drain();
+            check(delayed.Token.IsCancellationRequested && input().Text == "替换了输入内容" &&
+                !store.Projects.Any(p => p.Name == "夏展"), "更改原句会取消 AI 指令，迟到的结果不创建项目");
+
+            const string direct = "新建一个制作项目，下季度首个工作日交付一等样品";
+            var directTask = add(direct);
+            var route = store.Projects.Single(p => p.Name == "制作");
+            var extraction = offline.Request(When + "交付一等样品");
+            extraction.Reply("一等", When, Due); finish(directTask);
+            check(directTask.ProjectId == route.Id && directTask.Text == "交付一等样品" && directTask.DueOn == Due &&
+                directTask.OriginalText == direct && file.Load().PlannerTasks.Last().OriginalText == direct,
+                "明确的建项目指令先落盘，只发任务正文补充日期，完整来源仍可读");
         }
     }
 }

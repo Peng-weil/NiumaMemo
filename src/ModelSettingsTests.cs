@@ -78,10 +78,10 @@ namespace LightNote
                 var provider = Find<ComboBox>(panel, "服务商");
                 var model = Find<TextBox>(panel, "模型名称");
                 var status = Find<TextBlock>(panel, "连接状态");
-                var automatic = Find<CheckBox>(panel, "添加任务后自动识别");
+                var automatic = Find<CheckBox>(panel, "自动识别任务和指令");
                 var caption = automatic == null ? null : automatic.Content as TextBlock;
                 check(panel.Automatic && caption != null && caption.ActualWidth > 0 && automatic.IsHitTestVisible &&
-                    caption.Text == "添加任务后自动识别", "自动识别默认勾选，文字与勾选框共用可点击区域");
+                    caption.Text == "自动识别任务和指令", "自动识别默认勾选，文字与勾选框共用可点击区域");
                 automatic.IsChecked = false;
                 layout();
                 check(!panel.Automatic && offline.Count == 0 && saved == 0 && !Directory.Exists(directory) &&
@@ -116,7 +116,7 @@ namespace LightNote
                 provider.SelectedIndex = 0;
                 check(!test.IsEnabled, "切换到其他服务商时不借用已保存的密钥");
                 var reopened = new ModelSettings(client, Palette.Get("dark"), delegate { }, delegate { }, savedAutomatic);
-                var restored = Find<CheckBox>(reopened, "添加任务后自动识别");
+                var restored = Find<CheckBox>(reopened, "自动识别任务和指令");
                 check(!reopened.Automatic && restored != null && restored.IsChecked == false,
                     "重新打开设置时沿用手动识别选择");
                 restored.IsChecked = true;

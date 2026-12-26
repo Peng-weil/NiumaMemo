@@ -17,10 +17,10 @@ namespace LightNote
 
         internal ArchiveMerge(ArchiveContents before, ArchiveContents here, ArchiveDocument incoming, ArchiveChoice choice)
         {
-            basis = before ?? new ArchiveContents();
+            basis = before == null ? new ArchiveContents() : before.ForMerge();
             local = before == null && here.InitialBlank && incoming.Data.Notes.Any(n => !n.Trashed && String.IsNullOrEmpty(n.JournalDate))
-                ? new ArchiveContents() : CompareProjectLinks(here);
-            file = CompareProjectLinks(incoming.Data);
+                ? new ArchiveContents() : CompareProjectLinks(here.ForMerge());
+            file = CompareProjectLinks(incoming.Data.ForMerge());
             choose = choice;
             removed = new HashSet<string>(incoming.Removed);
         }
@@ -53,9 +53,15 @@ namespace LightNote
             return result;
         }
 
+        static string TagLines(List<MemoTag> tags)
+        {
+            return tags == null || tags.Count == 0 ? "" : "\n" + TaskMerge.TagText(tags);
+        }
         static string TaskText(PlannerTask t)
         {
-            return t.Text + (t.DueOn == null ? "" : "\n截止日 " + t.DueOn) +
+            return t.Text + (t.DueOn == null ? "" : "\n截止日期 " +
+                (t.MonthOnly && t.DueDate.HasValue ? TaskRecognition.MonthText(t.DueDate.Value) : t.DueOn)) +
+                TagLines(MemoTag.Read(t)) +
                 (t.Done ? "\n已完成 " + t.CompletedOn : "") + (t.Repeat == null ? "" : "\n" + WorkDates.RuleLabel(t.Repeat)) +
                 (t.HasStages ? "\n" + String.Join("\n", t.Stages.Select(s => (s.Done ? "✓ " : "· ") + s.Text + "  " + s.DueOn)) : "");
         }
@@ -85,7 +91,7 @@ namespace LightNote
         }
         static string Drafts(List<TaskDraft> items)
         {
-            string s = String.Join("\n", items.Select(d => (d.Text + " " + d.DueOn).Trim()));
+            string s = String.Join("\n", items.Select(d => (d.Text + " " + d.DueOn).Trim() + TagLines(d.Tags)));
             return String.IsNullOrEmpty(s) ? "空白草稿" : s;
         }
         static string NoteText(ArchiveNote n)
@@ -167,7 +173,9 @@ namespace LightNote
                 for (int i = 0; i < note.Drafts.Count; i++)
                 {
                     var d = note.Drafts[i];
-                    if (d.ProjectId != null || !d.ProjectChosen) continue;
+                    // Deleting a project releases a blank row's selection. Older
+                    // versions kept ProjectChosen set even on those blank rows.
+                    if (d.ProjectId != null || (!d.ProjectChosen && !String.IsNullOrWhiteSpace(d.Text))) continue;
                     // Only blank rows have no identity. Compare those in place.
                     var old = d.CommitId == null ? previous.Drafts.ElementAtOrDefault(i) :
                         previous.Drafts.FirstOrDefault(row => row.CommitId == d.CommitId);
@@ -213,7 +221,7 @@ namespace LightNote
                 if (selected == null)
                 {
                     foreach (var t in data.Tasks.Where(t => t.ProjectId == id)) t.ProjectId = null;
-                    foreach (var d in drafts.Where(d => d.ProjectId == id)) { d.ProjectId = null; d.ProjectChosen = true; }
+                    foreach (var d in drafts.Where(d => d.ProjectId == id)) Project.Detach(d);
                 }
                 else { data.Projects.Add(ArchiveJson.Copy(selected)); removed.Remove("p:" + id); }
             }

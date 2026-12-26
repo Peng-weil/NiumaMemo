@@ -74,17 +74,17 @@ namespace LightNote
             if (active) label.FontWeight = FontWeights.SemiBold;
             row.Children.Add(label); return row;
         }
-        public static void Milestone(Border badge, string label, Palette palette)
+        public static void Milestone(Border badge, string label, Palette palette, string kind = null)
         {
             badge.Visibility = String.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
             if (String.IsNullOrEmpty(label)) { badge.Child = null; return; }
-            bool holiday = HolidayCalendar.IsLabel(label);
+            bool holiday = kind == null ? HolidayCalendar.IsLabel(label) : kind == "time";
             string ink = holiday ? (palette.Key == "dark" ? "#FFAC94" : "#AE4436") : palette.Ink;
             badge.Background = Brush(holiday ? (palette.Key == "dark" ? "#393037" : "#FCEBE6") : palette.Line);
             badge.Padding = new Thickness(5, 1, 5, 1);
             badge.CornerRadius = new CornerRadius(4); badge.VerticalAlignment = VerticalAlignment.Center;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            if (label.StartsWith("春节"))
+            if (holiday && label.StartsWith("春节"))
             {
                 var icon = Glyph("lantern", ink, 13);
                 icon.Margin = new Thickness(0, 0, 2, 0); row.Children.Add(icon);
@@ -223,6 +223,7 @@ namespace LightNote
                 case "magic": data = "M 8,1 L 9.6,6.4 L 15,8 L 9.6,9.6 L 8,15 L 6.4,9.6 L 1,8 L 6.4,6.4 Z"; break;
                 case "calendar": data = "M 2,4 L 14,4 L 14,14 L 2,14 Z M 5,1.5 L 5,6 M 11,1.5 L 11,6 M 2,8 L 14,8 M 5,10 L 6,10 M 9,10 L 10,10"; break;
                 case "corner": data = "M 3,13 L 13,3 M 8,13 L 13,8 M 13,13 L 13.1,12.9"; break;
+                case "tag": data = "M 2,2 L 8,2 L 14,8 L 8,14 L 2,8 Z M 5,4.5 A .6,.6 0 1 1 4.99,4.5"; break;
                 case "drag": data = "M 3,6 L 13,6 M 3,10 L 13,10"; break;
                 case "pencil": data = "M 2,14 L 3,10 L 11,2 Q 12,1 13,2 L 14,3 Q 15,4 14,5 L 6,13 Z M 9.5,3.5 L 12.5,6.5"; break;
                 case "undo": data = "M 6,3 L 2,7 L 6,11 M 2,7 L 10,7 Q 14,7 14,11 L 14,13"; break;

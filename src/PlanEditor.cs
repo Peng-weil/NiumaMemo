@@ -45,16 +45,21 @@ namespace LightNote
         string WarningColor { get { return p.Key == "dark" ? "#FFAC94" : "#AE3D27"; } }
         internal string CalendarLabel { get { return main.Label; } }
         string projectId;
+        Project proposal;
+        internal Project PendingProject { get { return proposal != null && proposal.Id == projectId ? proposal : null; } }
+        bool projectRemoved;
         bool changed, loading = true;
         internal bool HasChanges { get { return changed; } }
         internal string SourceTitle { get; private set; }
 
         internal PlanEditor(NoteWindow owner, Controller controller, Palette p, DateTime reference, string title,
             DateTime? due, string projectId, List<PlanStage> stages, string calendarLabel, Action close,
-            Action<string, DateTime, string, List<PlanStage>> commit)
+            Action<string, DateTime, string, List<PlanStage>> commit, List<PlanStage> suggestions = null,
+            Project pendingProject = null, bool existingTask = false)
         {
             this.owner = owner; this.controller = controller; this.p = p; this.reference = reference;
             this.close = close; this.commit = commit; this.projectId = projectId;
+            proposal = pendingProject;
             bool compact = owner.Height < 350;
             Margin = compact ? new Thickness(11, 6, 11, 6) : new Thickness(13, 9, 13, 12);
             MaxHeight = 474;
@@ -62,7 +67,8 @@ namespace LightNote
                 RowDefinitions.Add(new RowDefinition { Height = n < 0 ? new GridLength(1, GridUnitType.Star) : n == 0 ? GridLength.Auto : new GridLength(n) });
 
             var head = Columns(0, -1, 27);
-            var heading = Ui.Text(stages == null ? "分阶段任务" : "编辑分阶段任务", 14.5, p.Ink);
+            bool splitting = existingTask && (stages == null || stages.Count == 0);
+            var heading = Ui.Text(splitting ? "拆分任务" : existingTask ? "编辑分阶段任务" : "分阶段任务", 14.5, p.Ink);
             heading.FontWeight = FontWeights.SemiBold;
             Put(head, heading, 0);
             project = Small("", "计划所属项目", PickProject);
@@ -84,6 +90,7 @@ namespace LightNote
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             Place(scroll, 3);
             if (stages != null) foreach (var s in stages) Append(s.Copy());
+            else if (suggestions != null) foreach (var s in suggestions) Append(s.Copy());
             if (entries.Count == 0) { Append(new PlanStage()); Append(new PlanStage()); }
             Renumber();
 
@@ -110,7 +117,7 @@ namespace LightNote
             add.HorizontalAlignment = HorizontalAlignment.Left;
             Put(actions, add, 0);
             Put(actions, Small("取消", "取消编辑计划", close), 1);
-            var submit = Primary(stages == null ? "创建任务" : "保存", "保存分阶段任务", Submit);
+            var submit = Primary(splitting ? "保存阶段" : existingTask ? "保存" : "创建任务", "保存分阶段任务", Submit);
             submit.ToolTip = "保存总任务和全部阶段 · Ctrl+Enter";
             Put(actions, submit, 2); Place(actions, 5);
             discard = Columns(0, -1, -1);
@@ -154,19 +161,48 @@ namespace LightNote
         }
         void PickProject()
         {
+            var offered = proposal;
             owner.PickProject(projectId, false, delegate(string id)
             {
+                // The picker may still hold a temporary ID that was resolved
+                // while it was open in another window.
+                if (offered != null && offered.Id == id && proposal == null)
+                {
+                    var match = InputWorkflow.FindProject(controller.Store, offered.Name, true);
+                    if (match == null) { Error("项目已变化，请重新选择。"); return; }
+                    id = match.Id;
+                }
                 if (id != projectId) { projectId = id; Change(); }
+                projectRemoved = false;
                 RefreshProject();
-            }, project);
+            }, project, offered);
         }
-        void RefreshProject()
+        internal void RefreshProject()
         {
-            Project current = Project.Find(controller.Store, projectId);
+            // Reuse a matching project created in another window while editing.
+            // Once bound to a real project, follow its ID through later renames.
+            if (proposal != null)
+            {
+                var match = InputWorkflow.FindProject(controller.Store, proposal.Name, true);
+                if (match != null)
+                {
+                    if (projectId == proposal.Id) projectId = match.Id;
+                    proposal = null;
+                }
+            }
+            Project current = PendingProject ?? Project.Find(controller.Store, projectId);
+            if (current == null && projectId != null)
+            {
+                projectId = null;
+                projectRemoved = true;
+            }
             var label = (StackPanel)Ui.ProjectLabel(current, p, 82, "未分类", false);
+            if (PendingProject != null) label.Children.Insert(0, Ui.Text("新建 ", 11, p.Muted));
             label.Children.Add(Ui.Glyph("down", p.Muted, 13));
             project.Content = label;
-            project.ToolTip = current == null ? "选择所属项目" : "所属项目 · " + current.Name;
+            project.ToolTip = PendingProject != null ? "保存计划时新建「" + current.Name + "」，点击可改选项目" :
+                projectRemoved ? "原项目已移除，可重新选择或保存为未分类" :
+                current == null ? "选择所属项目" : "所属项目 · " + current.Name;
         }
 
         Entry MakeEntry(PlanStage stage, string value, DateTime? due)
@@ -444,6 +480,7 @@ namespace LightNote
         void Submit()
         {
             Resume();
+            RefreshProject();
             AcceptDate(main);
             if (String.IsNullOrWhiteSpace(main.Text.Text)) { Error("请填写总任务名称。"); FocusEntry(main); return; }
             if (!main.Due.HasValue) { Error("请选择总截止日。"); main.Date.Focus(); return; }

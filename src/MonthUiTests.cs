@@ -13,7 +13,7 @@ namespace LightNote
     internal static class MonthUiTests
     {
         // A detached window has IsVisible == false even for rendered children.
-        static IEnumerable<T> Visible<T>(DependencyObject root) where T : FrameworkElement
+        internal static IEnumerable<T> Visible<T>(DependencyObject root) where T : FrameworkElement
         {
             var element = root as UIElement;
             if (element != null && element.Visibility != Visibility.Visible) yield break;
@@ -22,7 +22,7 @@ namespace LightNote
                 foreach (T child in Visible<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
         }
 
-        static T Named<T>(DependencyObject root, string name) where T : FrameworkElement
+        internal static T Named<T>(DependencyObject root, string name) where T : FrameworkElement
         {
             var item = Visible<T>(root).FirstOrDefault(e => AutomationProperties.GetName(e) == name);
             if (item == null) throw new InvalidOperationException("未找到可见控件 " + name);

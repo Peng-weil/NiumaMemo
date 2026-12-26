@@ -58,6 +58,29 @@ namespace LightNote
                 ((Paragraph)list.ListItems.FirstListItem.Blocks.FirstBlock).Inlines.FirstInline.FontWeight == FontWeights.Bold,
                 "Reopening a rich note retains numbered items, blank lines, bold and emoji without sharing undo history.");
 
+            var aligned = new Note { Markdown = "标题\n正文 🌱\n", RichText =
+                "1:[{\"k\":\"p\"},{\"f\":1,\"n\":2},{\"k\":\"p\"},{\"n\":5},{\"k\":\"p\"}]" };
+            string previousFormat = aligned.RichText;
+            view.LoadNote(aligned); Layout(view);
+            box.CaretPosition = box.Document.Blocks.FirstBlock.ContentStart;
+            EditingCommands.AlignCenter.Execute(null, box);
+            check(aligned.RichText != previousFormat && box.Undo() && aligned.RichText == previousFormat && box.Redo(),
+                "Centering a single paragraph in an older rich note supports undo back to the exact old record.");
+            box.CaretPosition = box.Document.Blocks.FirstBlock.NextBlock.ContentStart;
+            EditingCommands.AlignRight.Execute(null, box);
+            var restored = ArchiveJson.Copy(ArchiveNote.Capture(aligned)).Build(null, new NoteStore());
+            view.LoadNote(restored); Layout(view);
+            view.ApplyAppearance(new Note { Theme = "dark", FontSize = 20 }); Layout(view);
+            var lines = box.Document.Blocks.OfType<Paragraph>().ToArray();
+            check(lines.Length == 3 && lines[0].TextAlignment == TextAlignment.Center && lines[1].TextAlignment == TextAlignment.Right &&
+                lines[2].TextAlignment == TextAlignment.Left && lines[0].Inlines.FirstInline.FontWeight == FontWeights.Bold &&
+                NoteFormat.Write(box.Document, out rendered) == aligned.RichText && rendered == "标题\n正文 🌱\n",
+                "An archive round trip and font change retain independent paragraph alignment, emphasis and a final blank line.");
+            var invalidAlignment = NoteFormat.Read("原文", "1:[{\"k\":\"p\",\"a\":99},{\"f\":1,\"n\":2}]");
+            NoteFormat.Write(invalidAlignment, out rendered);
+            check(rendered == "原文" && ((Paragraph)invalidAlignment.Blocks.FirstBlock).Inlines.FirstInline.FontWeight == FontWeights.Normal,
+                "Invalid paragraph alignment safely falls back to readable plain text.");
+
             Note damaged = new Note { Markdown = "**保留内容**", RichText = "1:[{\"k\":\"p\"},{\"n\":2147483647}]" };
             int beforeOpen = changes;
             view.LoadNote(damaged); Layout(view);
