@@ -72,6 +72,7 @@ namespace LightNote
         internal string UndoLabel { get { return UndoLabelFor(lastUndoNote); } }
         public string CompletionMessage { get { return CompletionMessageFor(lastUndoNote); } }
         public bool UndoCompletion() { return UndoCompletion(lastUndoNote); }
+        internal void ResetHistory() { undoByNote.Clear(); lastUndoNote = null; UndoRevision++; }
         public TaskService(NoteStore store)
         {
             this.store = store;
@@ -154,13 +155,15 @@ namespace LightNote
                 PlannerTask task = new PlannerTask { Text = draft.Text.Trim(), CreatedOn = Planner.DateKey(day), DueOn = dated ? Planner.DateKey(due) : null,
                     Repeat = Planner.IsRepeat(draft.Repeat) ? draft.Repeat : null, ProjectId = draft.ProjectId,
                     NoteId = noteId ?? "", Order = NextOrder(noteId, dated) };
+                if (draft.CommitId != null && !store.PlannerTasks.Any(t => t.Id == draft.CommitId)) task.Id = draft.CommitId;
                 CopyInsight(task, draft);
                 store.PlannerTasks.Add(task); added.Add(task);
             }
             if (added.Count > 0) Notify(); return added;
         }
         public PlannerTask SavePlan(PlannerTask existing, string title, DateTime due, string projectId,
-                                    List<PlanStage> stages, DateTime day, string noteId, string sourceTitle = null, string calendarLabel = null)
+                                    List<PlanStage> stages, DateTime day, string noteId, string sourceTitle = null, string calendarLabel = null,
+                                    string draftId = null)
         {
             if (existing != null)
             {
@@ -175,6 +178,7 @@ namespace LightNote
             // Validate a detached copy before changing any live task or cancelling recognition.
             List<PlanStage> prepared = PlanStage.Prepare(stages, due);
             PlannerTask task = existing ?? new PlannerTask { CreatedOn = Planner.DateKey(day), NoteId = noteId ?? "" };
+            if (existing == null && draftId != null && !store.PlannerTasks.Any(t => t.Id == draftId)) task.Id = draftId;
             if (task.HasStages)
             {
                 // The editor owns names and dates; the live task owns completions.

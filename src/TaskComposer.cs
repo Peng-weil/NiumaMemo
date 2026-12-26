@@ -34,26 +34,7 @@ namespace LightNote
         readonly Button saveAll, collapse;
         readonly StackPanel actions;
         readonly ScrollViewer scroll;
-        bool examplesAvailable;
-        internal bool CanFillExample
-        {
-            get { return rows.Count == 1 && owner.Note.Drafts.Count == 1 &&
-                rows[0].Input.Text.Length == 0 && IsEmpty(rows[0].Draft); }
-        }
-        internal void FillExample(string text)
-        {
-            if (!CanFillExample) return;
-            // Follow the same preview and undo path as typing. Only Enter or + submits.
-            var input = rows[0].Input;
-            input.Focus();
-            input.SelectedText = text;
-            // Keep the date phrase when the user types their own task over the example.
-            var preview = rows[0].Preview;
-            string title = preview == null ? text : preview.Title;
-            if (!String.IsNullOrEmpty(title) && text.EndsWith(title, StringComparison.Ordinal))
-                input.Select(text.Length - title.Length, title.Length);
-            else input.SelectAll();
-        }
+        internal bool BlankInput { get { return rows.Count == 1 && IsEmpty(rows[0].Draft); } }
         public TaskComposer(Controller controller, NoteWindow owner)
         {
             this.controller = controller; this.owner = owner;
@@ -116,6 +97,7 @@ namespace LightNote
             {
                 bool wasEmpty = String.IsNullOrWhiteSpace(draft.Text);
                 draft.Text = row.Input.Text;
+                draft.Track();
                 Cancel(row); row.Model = null;
                 draft.SkipRecognition = draft.PreviewAttempted = false;
                 if (String.IsNullOrWhiteSpace(draft.Text)) draft.NoAutoDate = false;
@@ -244,11 +226,6 @@ namespace LightNote
             int count = owner.Note.Drafts.Count(d => !String.IsNullOrWhiteSpace(d.Text));
             saveAll.IsEnabled = count > 0;
             saveAll.Content = count == 0 ? "全部添加" : "添加 " + count + " 条";
-            if (examplesAvailable != CanFillExample)
-            {
-                examplesAvailable = CanFillExample;
-                owner.RefreshTaskGuide();
-            }
         }
         public void ApplyAppearance()
         {
@@ -361,7 +338,7 @@ namespace LightNote
         {
             // Never retain an input control or the mutable draft used for the next task.
             var d = row.Draft;
-            var input = new TaskDraft { Text = d.Text, DueOn = d.DueOn, NoAutoDate = d.NoAutoDate,
+            var input = new TaskDraft { CommitId = d.CommitId, Text = d.Text, DueOn = d.DueOn, NoAutoDate = d.NoAutoDate,
                 SkipRecognition = d.SkipRecognition, ProjectId = d.ProjectId, ProjectChosen = d.ProjectChosen, Repeat = d.Repeat };
             bool sameDay = row.ReferenceDay == reference;
             var preview = sameDay ? row.Model : null;
@@ -376,7 +353,6 @@ namespace LightNote
         void Submit(IList<DraftRow> selected, bool all)
         {
             var reference = ReferenceDay;
-            bool firstTask = owner.FirstTask;
             var inputs = selected.Select(row => Snapshot(row, reference)).ToList();
             var added = controller.Tasks.Add(inputs.Select(i => i.Prepared), owner.SelectedDay, owner.Note.Id);
             for (int i = 0; i < selected.Count; i++)
@@ -403,7 +379,7 @@ namespace LightNote
                 Rebuild(); controller.Changed(); FocusRow(Math.Min(index, rows.Count - 1));
             }
             controller.AfterSubmission(added, inputs);
-            owner.AfterAdd(added, firstTask);
+            owner.AfterAdd(added);
         }
     }
 }

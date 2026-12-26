@@ -127,10 +127,6 @@ namespace LightNote
         readonly ScrollViewer scroll;
         readonly TextBlock empty;
         readonly StackPanel emptyState;
-        readonly ScrollViewer guide = new ScrollViewer {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Focusable = false, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 6, 0)
-        };
         readonly Border mark;
         readonly Dictionary<string, TaskRowView> rows = new Dictionary<string, TaskRowView>();
         readonly Dictionary<WorkGroup, Section> sections = new Dictionary<WorkGroup, Section>();
@@ -152,7 +148,6 @@ namespace LightNote
             emptyState = new StackPanel { VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Margin = new Thickness(0, 0, 6, 9) };
             mark = new Border { Margin = new Thickness(0, 0, 0, 1), Opacity = 0.29 };
             emptyState.Children.Add(mark); emptyState.Children.Add(empty); Children.Add(emptyState);
-            Children.Add(guide);
             sections.Add(WorkGroup.Daily, new Section("今日待办", "未设置截止日期的任务会自动顺延，重复任务按日勾选", false));
             sections.Add(WorkGroup.Soon, new Section("近期截止", "任务或当前阶段已逾期，或在 7 天内截止", false));
             sections.Add(WorkGroup.Later, new Section("长期任务", "任务或当前阶段在 7 天以后截止，到期前自动移入近期", false));
@@ -195,19 +190,8 @@ namespace LightNote
                 emptyState.MaxHeight = 94;
             }
             empty.Foreground = Ui.Brush(p.Muted);
-            RefreshGuide(true);
-        }
-
-        internal void RefreshGuide(bool restyle = false)
-        {
-            bool first = rows.Count == 0 && owner.FirstTask;
-            bool show = first && owner.CanFillExample;
-            if (restyle || !first) guide.Content = null;
-            if (show && guide.Content == null) guide.Content = owner.TaskExamples(false);
-            guide.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            emptyState.Visibility = !show && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            empty.Text = displayedFilter != null ? "当前分类暂无待办" :
-                first ? "可以继续改写，按回车添加任务" : "暂无待办";
+            emptyState.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            empty.Text = displayedFilter != null ? "当前分类暂无待办" : "暂无待办";
         }
 
         void Sync(StackPanel panel, List<PlannerTask> tasks, DateTime day, WorkGroup group)

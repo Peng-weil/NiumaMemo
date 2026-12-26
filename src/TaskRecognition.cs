@@ -62,7 +62,7 @@ namespace LightNote
                 Tentative = inferred && !manual && (schedule.MonthOnly || schedule.Tentative)
             };
             return new TaskDraft {
-                Text = title, DueOn = due, ProjectId = draft.ProjectId, ProjectChosen = draft.ProjectChosen,
+                CommitId = draft.CommitId, Text = title, DueOn = due, ProjectId = draft.ProjectId, ProjectChosen = draft.ProjectChosen,
                 OriginalText = draft.Text, Insight = insight
             };
         }

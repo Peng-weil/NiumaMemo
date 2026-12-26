@@ -49,11 +49,11 @@ namespace LightNote
             Top = note.Top >= vt && note.Top < vb - 80 ? note.Top : area.Top + 70;
             Build(); AttachFrame(); Render();
             Deactivated += delegate { if (openCommands != null) CloseOverlay(false); };
-            Loaded += delegate { KeepReachable(); positioned = true; SaveGeometry(); FocusView(); };
+            Loaded += delegate { KeepReachable(); positioned = true; SaveGeometry(); if (overlay.Visibility != Visibility.Visible) FocusView(); };
             LocationChanged += delegate { if (positioned) SaveGeometry(); };
             SizeChanged += delegate { if (positioned) SaveGeometry(); };
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
-            { if (!controller.Exiting) { e.Cancel = true; controller.HideNote(Note); } };
+            { if (!controller.Exiting && !controller.ReloadingArchive) { e.Cancel = true; controller.HideNote(Note); } };
             IsVisibleChanged += delegate
             {
                 if (IsVisible && positioned) { KeepReachable(); SaveGeometry(); }
@@ -191,6 +191,10 @@ namespace LightNote
             saveText = Ui.Text("已保存", 10.5, "#8B9783"); saveText.Margin = new Thickness(0, 0, 8, 0); status.Children.Add(saveText);
             savedMark = new Border { Background = Brushes.Transparent, Padding = new Thickness(4, 3, 6, 3), ToolTip = "已自动保存到本机" };
             System.Windows.Automation.AutomationProperties.SetName(savedMark, "已保存");
+            savedMark.ToolTipOpening += delegate { savedMark.ToolTip = ArchiveExchange.Status(controller.Store) + "\n点击打开存档与同步"; };
+            savedMark.Cursor = Cursors.Hand;
+            savedMark.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) { e.Handled = true; };
+            savedMark.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) { e.Handled = true; controller.ShowArchives(); };
             status.Children.Add(savedMark);
             resizeMark = new Border { Width = 14, Height = 16, IsHitTestVisible = false,
                 Margin = new Thickness(0, 5, -4, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -239,6 +243,8 @@ namespace LightNote
             if (gesture != FramePart.None) return;
             if (overlay.Visibility == Visibility.Visible)
             {
+                var guide = overlay.Children.OfType<FeatureGuide>().FirstOrDefault();
+                if (guide != null && guide.HandleKey(e)) { e.Handled = true; return; }
                 if (NavigateMenu(e.Key)) { e.Handled = true; return; }
                 if (e.Key == Key.Escape)
                 {
@@ -270,12 +276,11 @@ namespace LightNote
         {
             bool change = Note.View != mode;
             Note.View = mode;
-            more.ToolTip = mode == "tasks" ? "便签菜单 · 任务示例、外观与智能识别" : "便签菜单 · 外观与便签管理";
+            more.ToolTip = "便签菜单 · 便签列表、存档与同步、使用指引";
             board.Visibility = composer.Visibility = mode == "tasks" ? Visibility.Visible : Visibility.Collapsed;
             UpdateProjectStrip();
             projectStatus.Visibility = mode == "tasks" && board.HasTasks ? Visibility.Visible : Visibility.Collapsed;
             writing.Visibility = mode == "tasks" ? Visibility.Collapsed : Visibility.Visible;
-            if (mode == "tasks") RefreshTaskGuide();
             if (mode != "tasks") DismissNotice();
             StyleTabs(); UpdateDateLabel(); UpdateQuickAction();
             if (change) controller.Changed();
@@ -354,8 +359,10 @@ namespace LightNote
             toast.Visibility = Visibility.Visible; toastTimer.Start();
         }
         void DismissNotice() { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; }
-        public void AfterAdd(List<PlannerTask> tasks, bool firstTask = false)
+        public void AfterAdd(List<PlannerTask> tasks)
         {
+            bool firstTask = showFirstTaskTip;
+            showFirstTaskTip = false;
             int notShown = tasks.Count(t => !Planner.IsPending(t, selectedDay));
             int outside = tasks.Count(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
             var last = tasks.LastOrDefault(t => Planner.IsPending(t, selectedDay) && Project.Matches(Note.ProjectFilter, t.ProjectId));

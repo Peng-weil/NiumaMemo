@@ -151,7 +151,7 @@ namespace LightNote
                     panel.Arrange(new Rect(panel.DesiredSize)); panel.UpdateLayout();
                     var commands = Visible<Button>(panel).ToList();
                     check(commands.Select(b => AutomationProperties.GetName(b)).SequenceEqual(
-                        new[] { "添加任务", "笔记", "便签列表", "显示便签", "退出" }) &&
+                        new[] { "添加任务", "笔记", "便签列表", "存档与同步", "显示便签", "退出" }) &&
                         commands.All(b => b.ActualWidth > 0 && b.ActualHeight >= 24),
                         "托盘仅保留常用操作，键盘和鼠标共用同一组菜单项");
                 }

@@ -87,6 +87,22 @@ namespace LightNote
         }
         internal static void Run(string root, Action<bool,string> check)
         {
+            var busy = new Persistence(Path.Combine(root, "short-lock"));
+            var original = new NoteStore();
+            var first = original.CreateBlank(); first.Markdown = "原始笔记";
+            busy.Save(original);
+            var before = File.ReadAllBytes(busy.FilePath);
+            first.Markdown = "修改后的笔记";
+            using (var held = File.Open(busy.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var release = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(40); held.Dispose(); });
+                release.Start();
+                try { busy.Save(original); }
+                finally { release.Join(); }
+            }
+            check(busy.Load().Notes.Single().Markdown == first.Markdown &&
+                File.ReadAllBytes(busy.BackupPath).SequenceEqual(before),
+                "文件短暂占用后保存成功，原始笔记仍完整保留在上一份备份中");
             Dates();
             check(true, "4 个参考日 × 366 个月日 × 3 种写法，4,392 个日期均取下次有效日期，覆盖 2100 年闰年边界");
             MultiNote(root);

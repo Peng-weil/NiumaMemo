@@ -47,7 +47,7 @@ namespace LightNote
             }
             Button command = Ui.Button("", text, delegate { CloseOverlay(false); action(); });
             command.Content = line; command.ToolTip = tip;
-            command.MinHeight = IsCompact ? 27 : 30; command.Padding = new Thickness(9, 1, 8, 1);
+            command.MinHeight = IsCompact ? 25 : 30; command.Padding = new Thickness(9, 1, 8, 1);
             command.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             if (selected) command.Background = Ui.Brush("#20828282");
             command.MouseEnter += delegate { if (IsActive && openCommands == items) command.Focus(); };
@@ -117,10 +117,11 @@ namespace LightNote
             var menu = CommandList();
             Command(menu, "plus", "新建便签", delegate { controller.NewNote(); }, "新建空白便签，单独记录任务和笔记", "Ctrl+Shift+N");
             Command(menu, "stack", "便签列表", controller.ShowManager, "查找任务、笔记和回收站");
+            Command(menu, "sync", "存档与同步", controller.ShowArchives, "用随身存档合并两台电脑的内容，或备份与恢复");
             if (OpenArchive == null) Command(menu, "pencil", "重命名", Rename, "修改当前便签的名称", "F2");
             Divide(menu);
             Command(menu, "palette", "字体和配色", ShowAppearance, "调整当前便签的字号、字重和颜色");
-            if (Note.View == "tasks") Command(menu, "help", "任务示例", ShowTaskExamples, "查看任务写法和日期识别示例");
+            Command(menu, "help", "使用指引", ShowGuide, "逐步查看当前页面的功能位置");
             if (Note.View == "tasks") Command(menu, "sparkles", "智能识别", ShowRecognitionSettings,
                 controller.Models != null && controller.Models.Configured ? "管理模型和测试连接" : "本地识别已开启，可配置 AI 识别");
             if (Note.View == "tasks" && controller.Tasks.CanUndoFor(Note.Id))

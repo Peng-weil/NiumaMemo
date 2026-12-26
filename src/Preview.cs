@@ -139,6 +139,7 @@ namespace LightNote
                     if (labels) first.PickProject(Project.Unclassified, true, delegate { }, null);
                     if (writing) { first.ShowNotes(); first.Editor.InsertOutline(new[] { "会议结论", "行动项", "负责人和时间" }); }
                     if (settings) first.ShowRecognitionSettings();
+                    if (fresh && !two && !settings && !menu && args.Contains("--guide")) first.TryShowFirstGuide();
                     if (menu)
                     {
                         var layout = (FrameworkElement)first.Content;

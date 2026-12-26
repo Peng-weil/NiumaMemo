@@ -78,8 +78,10 @@ namespace LightNote
                     if (task != null && (!Object.ReferenceEquals(originalStages, task.Stages) || task.Text != text || task.ProjectId != project || task.DueOn != originalDue || task.MonthOnly != originalMonth))
                         throw new ArgumentException("任务已有更新，请重新打开。");
                     string original = planEditor.SourceTitle ?? (task == null ? text.Trim() : null);
-                    var saved = controller.Tasks.SavePlan(task, title, finalDate, projectId, stages, selectedDay, Note.Id, original, planEditor.CalendarLabel);
-                    if (task == null && draft != null && draft.Text == text) composer.ConsumePlanDraft(draft);
+                    bool consume = task == null && draft != null && draft.Text == text;
+                    var saved = controller.Tasks.SavePlan(task, title, finalDate, projectId, stages, selectedDay, Note.Id,
+                        original, planEditor.CalendarLabel, consume ? draft.CommitId : null);
+                    if (consume) composer.ConsumePlanDraft(draft);
                     CloseOverlay(false);
                     controller.Flush();
                     AfterAdd(new List<PlannerTask> { saved });

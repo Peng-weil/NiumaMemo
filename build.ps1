@@ -1,4 +1,4 @@
-﻿param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'build'))
+﻿param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'build'), [switch]$NoLocalUpdate)
 $ErrorActionPreference = 'Stop'
 $taskFramework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $taskCompiler = Join-Path $taskFramework 'csc.exe'
@@ -15,4 +15,18 @@ if ($LASTEXITCODE -ne 0) { throw '编译失败。' }
 $taskConfiguration = '<?xml version="1.0" encoding="utf-8"?><configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup></configuration>'
 [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'LightNote.exe.config'),$taskConfiguration,[System.Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $OutputDirectory 'LICENSE.txt')
+if (!$NoLocalUpdate) {
+    . (Join-Path $PSScriptRoot 'packaging\local-install.ps1')
+    $destination = Get-NiumaInstallRoot
+    if ($destination) {
+        $run = Join-Path $PSScriptRoot ('.checks\build-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
+        $bin = Join-Path $run 'app'
+        $null = New-Item -ItemType Directory -Path $bin -Force
+        foreach ($file in @('LightNote.exe','LightNote.exe.config','LICENSE.txt')) {
+            Copy-Item -LiteralPath (Join-Path $OutputDirectory $file) -Destination $bin
+        }
+        Test-NiumaBuild -Run $run | Write-Host
+        Publish-NiumaLocalBuild -Bin $bin -Destination $destination
+    }
+}
 Write-Output (Join-Path $OutputDirectory 'LightNote.exe')

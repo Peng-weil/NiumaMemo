@@ -2,6 +2,8 @@
 [Dd]ata/
 DemoData/
 *.dpapi*
+*.niuma
+*.niuma.*
 notes*.json
 *.log
 .env

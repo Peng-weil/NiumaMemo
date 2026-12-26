@@ -114,6 +114,7 @@ namespace LightNote
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             timer.Tick += delegate
             {
+                if (archiveOpen) return;
                 if (showSignal != null && showSignal.WaitOne(0)) PrimaryWindow();
                 if (dirty && (DateTime.UtcNow - changedAt).TotalMilliseconds > 550) Flush();
                 if (calendarDay != DateTime.Today) { calendarDay = DateTime.Today; foreach (NoteWindow window in windows.Values) window.DayChanged(calendarDay); }
@@ -128,6 +129,7 @@ namespace LightNote
             tray = new Forms.NotifyIcon { Icon = trayIcon, Text = "牛马备忘录", Visible = true };
             tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e)
             {
+                if (archiveOpen) return;
                 if (e.Button == Forms.MouseButtons.Left) App.Dispatcher.BeginInvoke(new Action(ToggleDesktop));
                 if (e.Button == Forms.MouseButtons.Right) App.Dispatcher.BeginInvoke(new Action(delegate { CreateTrayMenu().ShowAtCursor(); }));
             };
@@ -138,6 +140,7 @@ namespace LightNote
             NoteWindow owner = windows.Values.FirstOrDefault(w => w.IsVisible); if (owner != null) menu.Owner = owner;
             menu.Add("添加任务", "plus", delegate { NoteWindow host = PrimaryWindow(); host.FocusComposer(); host.ShowTasks(DateTime.Today); });
             menu.Add("笔记", "note", delegate { PrimaryWindow().ShowNotes(); }); menu.Add("便签列表", "list", ShowManager);
+            menu.Add("存档与同步", "sync", ShowArchives);
             bool visible = windows.Values.Any(w => w.IsVisible);
             bool many = Store.Notes.Count(n => !n.Trashed && String.IsNullOrEmpty(n.JournalDate)) > 1;
             menu.Add(visible ? (many ? "收起全部便签" : "收起便签") : (many ? "显示全部便签" : "显示便签"), visible ? "hide" : "show", ToggleAll); menu.Separator(); menu.Add("退出", "exit", Exit);
@@ -152,6 +155,8 @@ namespace LightNote
                 window.Show();
             }
             if (windows.Count == 0) PrimaryWindow();
+            if (!persistence.Recovered && windows.Count == 1)
+                windows.Values.Single().TryShowFirstGuide();
             Store.Welcomed = true;
             Changed(); Flush(); timer.Start();
             if (persistence.Recovered) MessageBox.Show("已从上一份自动备份恢复便签。原来的文件也已保留在 Data 文件夹中。", "牛马备忘录", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -217,7 +222,7 @@ namespace LightNote
                 note.Width = source.Width; note.Height = source.Height;
                 PlaceNewNote(note, source, visible, SystemParameters.WorkArea);
             }
-            foreach (var window in windows.Values) { window.RefreshCaption(); window.RefreshTaskGuide(); }
+            foreach (var window in windows.Values) window.RefreshCaption();
             ShowNote(note);
             if (manager != null && manager.IsVisible) manager.Refresh();
             return note;

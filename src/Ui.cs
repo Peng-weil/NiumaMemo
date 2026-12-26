@@ -198,6 +198,7 @@ namespace LightNote
                 case "projects": data = "M 2,3 L 6,3 L 8,5 L 14,5 L 14,13 L 2,13 Z M 2,7 L 14,7"; break;
                 case "filter": data = "M 2,5 L 5,5 M 8,5 L 14,5 M 6.5,3.5 A 1.5,1.5 0 1 1 6.49,3.5 M 2,11 L 8,11 M 11,11 L 14,11 M 9.5,9.5 A 1.5,1.5 0 1 1 9.49,9.5"; break;
                 case "stack": data = "M 1,5 L 8,1.5 L 15,5 L 8,8.5 Z M 1,8.5 L 8,12 L 15,8.5 M 1,12 L 8,15.5 L 15,12"; break;
+                case "sync": data = "M 2,7 A 6,6 0 0 1 13.5,5.5 M 13.5,2 L 13.5,5.5 L 10,5.5 M 14,9 A 6,6 0 0 1 2.5,10.5 M 2.5,14 L 2.5,10.5 L 6,10.5"; break;
                 case "repeat": data = "M 2,8 L 2,6 Q 2,4 4,4 L 13,4 M 10,1 L 13,4 L 10,7 M 14,8 L 14,10 Q 14,12 12,12 L 3,12 M 6,9 L 3,12 L 6,15"; break;
                 case "down": data = "M 4,6 L 8,10 L 12,6"; break;
                 case "right": data = "M 6,4 L 10,8 L 6,12"; break;

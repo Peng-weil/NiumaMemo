@@ -20,7 +20,7 @@ namespace LightNote
                 var app = System.Windows.Application.Current ?? new System.Windows.Application {
                     ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
                 Ui.Initialize(app);
-                string root = Path.Combine(directory, "self-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+                string root = Path.Combine(directory, "self-test-" + Guid.NewGuid().ToString("N").Substring(0, 16)); Directory.CreateDirectory(root);
                 Persistence persistence = new Persistence(Path.Combine(root, "roundtrip")); NoteStore store = Demo.Store();
                 store.Notes[0].Title = "中文、emoji 🌱 与 \"引号\""; store.Notes[0].FontSize = 23; store.Notes[0].Theme = "dark";
                 string source = "## 中文 🌱\n\n- [ ] **待办**\n- [x] 完成\n\n`code`\n结尾保留空格  \n"; store.Notes[0].Markdown = source;
@@ -131,6 +131,11 @@ namespace LightNote
                 BackgroundTests.Run(root, check);
                 ModelSettingsTests.Run(root, check);
                 StressTests.Run(root, check);
+                ArchiveFileTests.Run(root, check);
+                TaskMergeTests.Run(check);
+                ArchiveStressTests.Run(root, check);
+                ArchiveWorkflowTests.Run(root, check);
+                ExperienceTests.ArchiveUi(root, check);
                 results.Add("ALL " + results.Count + " CHECKS PASSED"); File.WriteAllLines(report, results, new UTF8Encoding(true)); return 0;
             }
             catch (Exception error) { results.Add("FAIL " + error.ToString()); File.WriteAllLines(report, results, new UTF8Encoding(true)); return 1; }

@@ -11,6 +11,14 @@ namespace LightNote
     [DataContract]
     public sealed class TaskDraft
     {
+        // Only non-empty drafts get an identity. Committing the same shared draft
+        // offline on two machines must create the same logical task on both.
+        [DataMember(EmitDefaultValue = false)] internal string CommitId;
+        internal void Track()
+        {
+            if (String.IsNullOrWhiteSpace(Text)) CommitId = null;
+            else if (String.IsNullOrEmpty(CommitId)) CommitId = Guid.NewGuid().ToString("N");
+        }
         [DataMember] public string Text = "";
         [DataMember(EmitDefaultValue = false)] public string DueOn;
         [DataMember(EmitDefaultValue = false)] public string Repeat;
@@ -83,6 +91,7 @@ namespace LightNote
             foreach (TaskDraft draft in Drafts)
             {
                 draft.Text = draft.Text ?? "";
+                draft.Track();
                 if (draft.Repeat != "daily" && draft.Repeat != "weekdays") draft.Repeat = null;
                 DateTime due;
                 draft.DueOn = Planner.TryDate(draft.DueOn, DateTime.Today, out due) ? Planner.DateKey(due) : null;
@@ -122,7 +131,8 @@ namespace LightNote
     [DataContract]
     public sealed partial class NoteStore
     {
-        public const int CurrentVersion = 10;
+        public const int CurrentVersion = 11;
+        [DataMember(EmitDefaultValue = false)] internal ArchiveLink Archive;
         [DataMember(EmitDefaultValue = false)] public string LastNoteId;
         [DataMember] public int Version = CurrentVersion;
         [DataMember] public string DefaultTheme = "slate";
@@ -274,10 +284,19 @@ namespace LightNote
                 if (!File.Exists(original)) File.Copy(FilePath, original, false);
                 store.Version = 10;
             }
+            if (store.Version < 11)
+            {
+                string original = Path.Combine(directory, "notes.before-archives.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+                store.Version = 11;
+            }
             return store;
         }
         public void Save(NoteStore store)
         {
+            foreach (var note in store.Notes ?? new List<Note>())
+                if (note != null && note.Drafts != null)
+                    foreach (var draft in note.Drafts) if (draft != null) draft.Track();
             Directory.CreateDirectory(directory);
             string temporary = Path.Combine(directory, "notes.writing.json");
             using (FileStream stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -285,8 +304,20 @@ namespace LightNote
                 new DataContractJsonSerializer(typeof(NoteStore)).WriteObject(stream, store);
                 stream.Flush(true);
             }
-            if (File.Exists(FilePath)) File.Replace(temporary, FilePath, BackupPath, true);
-            else File.Move(temporary, FilePath);
+            if (!File.Exists(FilePath)) { File.Move(temporary, FilePath); return; }
+            // A short-lived reader can block replacement. Keep both files intact
+            // and retry only when Windows left both names in place.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Replace(temporary, FilePath, BackupPath, true); return; }
+                catch (IOException error)
+                {
+                    int code = error.HResult & 0xffff;
+                    if (attempt >= 4 || (code != 32 && code != 33 && code != 1175) ||
+                        !File.Exists(temporary) || !File.Exists(FilePath)) throw;
+                    System.Threading.Thread.Sleep(20 << attempt);
+                }
+            }
         }
     }
 }

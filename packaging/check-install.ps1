@@ -11,7 +11,9 @@ $dist = Join-Path $PSScriptRoot '..\dist'
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\NiumaMemo'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) '牛马备忘录.lnk'
 if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $link)) { throw 'Not a fresh runner.' }
-$msi = (Resolve-Path -LiteralPath (Join-Path $dist 'NiumaMemo-v1.0.1-Setup.msi')).Path
+$msi = (Resolve-Path -LiteralPath (Join-Path $dist 'NiumaMemo-v1.1-Setup.msi')).Path
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$newId = '{D642A9D3-2307-40A0-8E6B-5DC472FF0AA2}'
 function Invoke-MsiCheck([string]$mode, [string]$package = $msi) {
     $log = Join-Path $env:RUNNER_TEMP "msi-$mode-$([IO.Path]::GetFileName($package)).log"
     $argsList = "/$mode `"$package`" /qn /norestart /L*v `"$log`""
@@ -22,68 +24,93 @@ function Invoke-MsiCheck([string]$mode, [string]$package = $msi) {
     }
 }
 $reference = Join-Path $env:RUNNER_TEMP 'NiumaPortable'
-Expand-Archive -LiteralPath (Join-Path $dist 'NiumaMemo-v1.0.1-Portable.zip') -DestinationPath $reference
+Expand-Archive -LiteralPath (Join-Path $dist 'NiumaMemo-v1.1-Portable.zip') -DestinationPath $reference
 $names = @('LightNote.exe','LightNote.exe.config','LICENSE.txt')
 function Assert-InstalledFiles {
+    if ($installer.ProductState($newId) -ne 5 -or $installer.ProductInfo($newId, 'VersionString') -ne '1.1.0') {
+        throw 'Windows Installer did not register v1.1.'
+    }
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut.' }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($shortcut.TargetPath -ne (Join-Path $folder 'LightNote.exe')) { throw 'Incorrect shortcut target.' }
     if (@(Get-ChildItem -LiteralPath $folder -Force -File).Count -ne $names.Count) { throw 'Unexpected MSI contents.' }
     foreach ($name in $names) {
         if ((Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash -ne
             (Get-FileHash -LiteralPath (Join-Path $reference $name)).Hash) { throw "MSI mismatch: $name" }
     }
 }
+function Test-InstalledLaunch {
+    # Exercise the installed app's first-run renderer without opening a desktop window.
+    $preview = Join-Path $env:RUNNER_TEMP 'first-run.png'
+    $profileDirectory = Join-Path $env:RUNNER_TEMP 'first-run-data'
+    $options = '--fresh --guide --render-preview "' + $preview + '" --data-dir "' + $profileDirectory + '"'
+    $app = Start-Process -FilePath (Join-Path $folder 'LightNote.exe') -ArgumentList $options -WindowStyle Hidden -PassThru
+    if (!$app.WaitForExit(60000) -or $app.ExitCode -ne 0 -or (Get-Item -LiteralPath $preview).Length -eq 0) {
+        throw 'Installed app failed to render the first-run guide.'
+    }
+}
+
+# Opaque canaries only. No user data or real model credentials enter the build.
+$hashes = @{}
+function Assert-DataRetained {
+    foreach ($path in $hashes.Keys) {
+        if ((Get-FileHash -LiteralPath $path).Hash -ne $hashes[$path]) { throw "Changed data file: $path" }
+    }
+}
+function Assert-Uninstalled {
+    if ($installer.ProductState($newId) -eq 5 -or (Test-Path -LiteralPath $link) -or
+        (Get-ChildItem -LiteralPath $folder -Force -File)) { throw 'Uninstall left the application behind.' }
+    Assert-DataRetained
+}
 Invoke-MsiCheck 'i'
-$marker = Join-Path $folder 'Data\test-marker.txt'
 try {
     Assert-InstalledFiles
+    Test-InstalledLaunch
     if (Get-ChildItem -LiteralPath $folder -Force -Directory) { throw 'Unexpected pre-existing data.' }
-    $null = New-Item -ItemType Directory -Path (Split-Path $marker)
-    [IO.File]::WriteAllText($marker, 'keep')
-} finally { Invoke-MsiCheck 'x' }
-foreach ($name in $names) {
-    if (Test-Path -LiteralPath (Join-Path $folder $name)) { throw "Uninstall left behind: $name" }
-}
-if ((Test-Path -LiteralPath $link) -or [IO.File]::ReadAllText($marker) -ne 'keep') {
-    throw 'Uninstall verification failed.'
-}
-Write-Host 'MSI verified: files match, Start menu shortcut works through install/uninstall, data retained.'
-
-if ($UpgradeFromV1) {
-    $old = Join-Path $env:RUNNER_TEMP 'NiumaMemo-v1.0-Setup.msi'
-    Invoke-WebRequest -Uri 'https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0/NiumaMemo-v1.0-Setup.msi' -OutFile $old -MaximumRetryCount 3
-    if ((Get-FileHash -LiteralPath $old).Hash -ne 'f0f9e055ad8ebb373e40ae0e18142dc8743160e29591378ec1e86fb4dc5bea21') {
-        throw 'Unexpected v1.0 installer checksum.'
-    }
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    $oldId = '{5E50D6D2-C3B0-47E8-91C7-B24DDC9B4E68}'
-    $newId = '{90BF5C2E-D32B-4288-A65C-ED62918626C9}'
-    Invoke-MsiCheck 'i' $old
-    if ($installer.ProductState($oldId) -ne 5 -or $installer.ProductState($newId) -eq 5) {
-        throw 'Could not establish v1.0 as the installed version.'
-    }
-    # Opaque canaries only. No user data or real model configuration enters the build.
-    $hashes = @{}
-    foreach ($name in 'notes.json','notes.previous.json','model.dpapi') {
+    $null = New-Item -ItemType Directory -Path (Join-Path $folder 'Data\ArchiveBackups') -Force
+    foreach ($name in 'notes.json','notes.previous.json','model.dpapi','ArchiveBackups\sample.niuma') {
         $path = Join-Path $folder "Data\$name"
         [IO.File]::WriteAllBytes($path, [guid]::NewGuid().ToByteArray())
         $hashes[$path] = (Get-FileHash -LiteralPath $path).Hash
     }
-    function Assert-DataRetained {
-        foreach ($path in $hashes.Keys) {
-            if ((Get-FileHash -LiteralPath $path).Hash -ne $hashes[$path]) { throw "Changed data file: $path" }
+} finally { Invoke-MsiCheck 'x' }
+Assert-Uninstalled
+Write-Host 'MSI verified: files match ZIP, shortcut target verified, first-run preview rendered, data retained after uninstall.'
+
+if ($UpgradeFromV1) {
+    $releases = @(
+        @{
+            Tag = 'v1.0'
+            ProductId = '{5E50D6D2-C3B0-47E8-91C7-B24DDC9B4E68}'
+            Sha256 = 'f0f9e055ad8ebb373e40ae0e18142dc8743160e29591378ec1e86fb4dc5bea21'
         }
-    }
-    Invoke-MsiCheck 'i'
-    try {
-        if ($installer.ProductState($oldId) -eq 5 -or $installer.ProductState($newId) -ne 5) {
-            throw 'The upgrade did not replace v1.0.'
+        @{
+            Tag = 'v1.0.1'
+            ProductId = '{90BF5C2E-D32B-4288-A65C-ED62918626C9}'
+            Sha256 = '9a216d85eb05034ee4d1ebaeab25ef9bf1345bc60c7ec18c53165defc2466903'
         }
-        Assert-InstalledFiles
+    )
+    foreach ($release in $releases) {
+        $tag = $release.Tag
+        $fileName = "NiumaMemo-$tag-Setup.msi"
+        $old = Join-Path $env:RUNNER_TEMP $fileName
+        $url = "https://github.com/Peng-weil/NiumaMemo/releases/download/$tag/$fileName"
+        Invoke-WebRequest -Uri $url -OutFile $old -MaximumRetryCount 3
+        if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -ne $release.Sha256) {
+            throw "Unexpected $tag installer checksum."
+        }
+        Invoke-MsiCheck 'i' $old
+        if ($installer.ProductState($release.ProductId) -ne 5 -or $installer.ProductState($newId) -eq 5) {
+            throw "Could not establish $tag as the installed version."
+        }
         Assert-DataRetained
-    } finally { Invoke-MsiCheck 'x' }
-    Assert-DataRetained
-    if ((Test-Path -LiteralPath $link) -or (Get-ChildItem -LiteralPath $folder -Force -File)) {
-        throw 'Upgraded installation left behind program files or a shortcut.'
+        Invoke-MsiCheck 'i'
+        try {
+            if ($installer.ProductState($release.ProductId) -eq 5) { throw "Upgrade did not remove $tag." }
+            Assert-InstalledFiles
+            Assert-DataRetained
+        } finally { Invoke-MsiCheck 'x' }
+        Assert-Uninstalled
+        Write-Host "Upgrade verified: $tag replaced by v1.1, files match ZIP, data unchanged after upgrade and uninstall."
     }
-    Write-Host 'Upgrade verified: published v1.0 replaced, files match ZIP, data unchanged after upgrade and uninstall.'
 }

@@ -1,36 +1,56 @@
 <p align="center"><img src="docs/icon.svg" width="78" height="78" alt="牛马备忘录图标"></p>
 <h1 align="center">牛马备忘录</h1>
-<p align="center">在 Windows 桌面上写一句话，记下今天的事，也记住下个月的截止日。</p>
-<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Setup.msi"><strong>下载安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0.1">v1.0.1 发布说明</a> · <a href="README.en.md">English</a></p>
+<p align="center">一张 Windows 桌面便签，记下今天的事，也看得见下个月的截止日。</p>
+<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.1/NiumaMemo-v1.1-Setup.msi"><strong>下载 v1.1 安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.1/NiumaMemo-v1.1-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.1">发布说明</a> · <a href="README.en.md">English</a></p>
 
-输入「整理中文核心期刊目录，尽量年前」，按回车。便签会把「春节前」留在任务旁边，算出具体截止日。没写日期的事，会一直留在今日待办里，直到你勾掉它。
+输入「整理中文核心期刊目录，尽量年前」，按回车。便签会算出截止日，在任务旁保留「春节前」角标。没写日期的事，每天都会留在今日待办里，直到你勾掉它。
 
-![同一张便签的浅色与深色界面。左侧预览春节前的截止日，右侧按今日、近期和长期分组显示任务。](docs/tasks.png)
+**v1.1 新增随身存档和使用指引。** 下班前把进度同步到 U 盘，回家就能接着写。两台电脑不用同时开机。
+
+![浅色与深色便签。左侧预览春节前的截止日，右侧按今日、近期和长期分组显示任务。](docs/tasks.png)
 
 ## 先记一件事
 
-第一次打开，点「明天提交周报」，直接输入自己的任务替换选中的「提交周报」，再按回车。「明天」会保留为截止日。示例可以跳过，之后在任务页右上角的「…」里选「任务示例」就能再看。
+首次打开时，指引会逐步标出常用按钮的位置。可以随时跳过，也可以从右上角「… → 使用指引」重看。指引不会往列表里添加示例任务。
 
-1. **写任务。** 直接输入「下周五前交初稿」或「六月中旬提交结题报告」。日期可以点日历改。常用中文日期和节日识别离线可用。
+<p align="center"><img src="docs/guide.png" width="420" alt="首次打开时的使用指引，标出当前步骤对应的操作位置"></p>
+
+1. **写任务。** 试试「下周五前交初稿」或「六月中旬提交结题报告」。常用中文日期和节日离线就能识别，点日历可以改期。
 2. **分项目。** 点输入框旁的「项目」创建分类。不同便签共用项目名称和颜色，各自保存任务、笔记和未写完的草稿。
-3. **拆阶段。** 点击左下角的「分阶段任务」，给整个计划设一个截止日，再给构思、初稿和定稿分别定日期。收起后也能看到下一步和进度。
+3. **拆阶段。** 点左下角的「分阶段任务」，给整个计划定一个截止日，再给构思、初稿和定稿分别定日期。收起后也能看到下一步和进度。
 
 ![左侧是下一阶段和总截止日，右侧是三个阶段的编辑窗口。](docs/stages.png)
 
-还可以设重复任务，切到「笔记」写会议记录，或把便签置顶。按 `Ctrl + Shift + N` 新建独立便签，按 `F2` 改名。找不到一张便签时，右键托盘图标打开「便签列表」。
+还可以设重复任务，切到「笔记」写会议记录，或把便签置顶。按 `Ctrl + Shift + N` 新建独立便签，按 `F2` 改名。找不到便签时，右键托盘图标打开「便签列表」。
 
-## 安装与数据
+## 在两台电脑间接着用
+
+两台电脑都装好 v1.1，点右下角的绿色对勾，或打开「… → 存档与同步」。**绿色对勾表示已保存到本机，换电脑时需要手动同步。**
+
+1. **单位电脑**　点「创建存档」，把 `.niuma` 文件存到 U 盘。可以设置密码。
+2. **家里电脑**　点「选择存档」，打开同一份文件，核对合并预览后点「合并并使用」。
+3. **以后每次切换**　离开前点「立即同步」，等同步完成再拔 U 盘。到另一台电脑先点一次「立即同步」再继续写。盘符变了，再用「选择存档」定位原文件。
+
+所有便签、笔记、任务、阶段进度、项目、草稿和回收站都会随存档带走。窗口设置和 AI 密钥留在本机。两边改了不同的内容时会自动合并。若同一处改出了两个版本，或一边删除、一边修改，可以逐项选择「保留本机版本」或「采用存档版本」，也可以取消同步。
+
+### 备份和密码
+
+- **只想留个副本**，用「导出备份」。独立备份可用于恢复，不参与日常同步。
+- **需要回退**，用「恢复备份」。确认后会替换本机全部内容，并断开随身存档的关联。另一台电脑和随身存档保持原样。自动备份在 `Data\ArchiveBackups`，本机和存档各保留最近 12 份。
+- **密码只保护设置了密码的文件**，忘记后无法找回。本机便签和本机内容的自动备份仍为明文。请妥善保管 `Data` 和存档文件。
+
+## 安装与升级
 
 适用于 64 位 Windows 10 / 11，需要 .NET Framework 4.8。界面为简体中文。**选一种方式即可**，两个版本默认各存一份数据。
 
-| 下载 | 怎么打开 | 数据在哪里 |
+| 下载 | 怎么打开 | 默认数据目录 |
 | --- | --- | --- |
-| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
-| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
+| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.1/NiumaMemo-v1.1-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
+| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.1/NiumaMemo-v1.1-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
 
-从 v1.0 更新前，请先从托盘退出并备份 `Data`。安装版直接运行新版 MSI，免安装版将压缩包中的文件解压到原目录，保留 `Data`。
+**从 v1.0 或 v1.0.1 升级**，先右键托盘图标选「退出」，把整个 `Data` 文件夹复制到其他位置。安装版直接运行新版 MSI，免安装版解压到原目录并保留 `Data`。首次启动会自动升级数据格式。若要回到旧版，请使用升级前的备份，旧版无法读取新格式。
 
-v1.0.1 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0.1)下载，可用同页的 `SHA256SUMS.txt` 核对文件。备份前先右键托盘图标选择「退出」，再复制整个 `Data` 目录。通过 Windows 设置卸载安装版会保留该目录。**便签、任务和备份为本地明文，请勿公开。**
+v1.1 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.1)下载，可用 [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.1/SHA256SUMS.txt) 核对文件。通过 Windows 设置卸载安装版会保留数据目录。
 
 ### 可选的 AI 识别
 
@@ -40,7 +60,7 @@ v1.0.1 未做代码签名。请从[正式发布页](https://github.com/Peng-weil
 
 [从源码构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [报告安全问题](SECURITY.md)
 
-个人可以自用、修改和免费分发，禁止商用。分发时请保留版权声明和[个人非商业许可](LICENSE)，修改版须标明已修改。
+个人可以自用、修改和免费分发，禁止商用。分发时须保留版权声明、附上[个人非商业许可](LICENSE)全文并沿用相同条款，修改版须标明已修改。
 
 ## 关于这枚图标
 
