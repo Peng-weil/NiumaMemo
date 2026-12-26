@@ -176,7 +176,7 @@ Icon|Name
 Shortcut|Directory_|Name|Component_|Target|Arguments|Description|Hotkey|Icon_|IconIndex|ShowCmd|WkDir|DisplayResourceDLL|DisplayResourceId|DescriptionResourceDLL|DescriptionResourceId
 s72|s72|l128|s72|s72|S255|L255|I2|S72|I2|I2|S72|S255|I2|S255|I2
 Shortcut|Shortcut
-AppLink|ProgramMenuFolder|NIUMAMEM¦牛马备忘录|Program|[#AppExe]||牛马备忘录||Niuma.ico|0|1|AppDir||||
+AppLink|ProgramMenuFolder|NIUMAMEM¦牛马备忘录|Program|[AppDir]LightNote.exe||牛马备忘录||Niuma.ico|0|1|AppDir||||
 '@
         # Only remove the application folder if empty. Never enumerate or remove user data.
         Import-MsiTable @'

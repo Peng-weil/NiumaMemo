@@ -31,8 +31,16 @@ function Assert-InstalledFiles {
         throw 'Windows Installer did not register v1.1.'
     }
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut.' }
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    if ($shortcut.TargetPath -ne (Join-Path $folder 'LightNote.exe')) { throw 'Incorrect shortcut target.' }
+    # Read the installed link with the Unicode shell API. Resolve any 8.3 path
+    # segments before comparing the target with the per-user installation.
+    $menu = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $link))
+    $shortcut = $menu.ParseName([IO.Path]::GetFileName($link)).GetLink
+    $actual = [Environment]::ExpandEnvironmentVariables([string]$shortcut.Path)
+    $expected = [IO.Path]::GetFullPath((Join-Path $folder 'LightNote.exe'))
+    Write-Host "Start menu target '$actual', expected '$expected'."
+    if (!(Test-Path -LiteralPath $actual -PathType Leaf) -or [IO.Path]::GetFullPath($actual) -ne $expected) {
+        throw 'Incorrect shortcut target.'
+    }
     if (@(Get-ChildItem -LiteralPath $folder -Force -File).Count -ne $names.Count) { throw 'Unexpected MSI contents.' }
     foreach ($name in $names) {
         if ((Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash -ne
@@ -44,8 +52,13 @@ function Test-InstalledLaunch {
     $preview = Join-Path $env:RUNNER_TEMP 'first-run.png'
     $profileDirectory = Join-Path $env:RUNNER_TEMP 'first-run-data'
     $options = '--fresh --guide --render-preview "' + $preview + '" --data-dir "' + $profileDirectory + '"'
-    $app = Start-Process -FilePath (Join-Path $folder 'LightNote.exe') -ArgumentList $options -WindowStyle Hidden -PassThru
-    if (!$app.WaitForExit(60000) -or $app.ExitCode -ne 0 -or (Get-Item -LiteralPath $preview).Length -eq 0) {
+    $app = Start-Process -FilePath $link -ArgumentList $options -WindowStyle Hidden -PassThru
+    if ($app -and (!$app.WaitForExit(60000) -or $app.ExitCode -ne 0)) {
+        throw 'Start menu launch failed.'
+    }
+    $limit = [DateTime]::UtcNow.AddSeconds(30)
+    while (!(Test-Path -LiteralPath $preview) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 250 }
+    if (!(Test-Path -LiteralPath $preview) -or (Get-Item -LiteralPath $preview).Length -eq 0) {
         throw 'Installed app failed to render the first-run guide.'
     }
 }
