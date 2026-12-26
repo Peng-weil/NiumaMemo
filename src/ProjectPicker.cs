@@ -15,6 +15,7 @@ namespace LightNote
         readonly Controller controller;
         readonly Palette palette;
         readonly bool filtering;
+        readonly Func<string, int, Project> stageProject;
         readonly DateTime day;
         readonly string noteId;
         readonly Action<string> choose;
@@ -37,12 +38,13 @@ namespace LightNote
 
         public ProjectPicker(Controller controller, Palette palette, string selected, bool filtering,
                              DateTime day, Action<string> choose, Action cancel, string noteId, Action<bool> group = null,
-                             Project pending = null)
+                             Project pending = null, Func<string, int, Project> stageProject = null)
         {
             this.controller = controller;
             this.palette = palette;
             this.selected = selected;
             this.filtering = filtering;
+            this.stageProject = stageProject;
             this.day = day;
             this.noteId = noteId;
             note = controller.Store.Notes.FirstOrDefault(n => n.Id == noteId);
@@ -164,10 +166,10 @@ namespace LightNote
             line.Children.Add(label);
             foreach (bool byProject in new[] { false, true })
             {
-                bool picked = selected == null && note.GroupByProject == byProject && (byProject || !note.ManualDeadlineOrder);
+                bool picked = selected == null && note.GroupByProject == byProject && !note.ManualDeadlineOrder;
                 string name = byProject ? "按项目" : "按时间";
                 var button = Ui.Button(name, name + "分组", delegate { group(byProject); });
-                button.ToolTip = byProject ? "按顶部项目顺序分组，左右拖动项目可排序" :
+                button.ToolTip = byProject ? "按顶部项目顺序分组，恢复组内按截止日期排序" :
                     "按今日、近期截止和长期任务分组，恢复按截止日期排序";
                 button.Padding = new Thickness(7, 1, 7, 1); button.Height = button.MinHeight = 24;
                 button.FontSize = 12; button.Foreground = Ui.Brush(picked ? palette.Paper : palette.Ink);
@@ -297,7 +299,7 @@ namespace LightNote
                 button.Padding = new Thickness(7, 0, 42, 0);
                 At(row, caption, 1);
             }
-            else if (project != null)
+            else if (project != null && stageProject == null)
             {
                 var more = Ui.IconButton("more", "编辑项目 " + name, palette.Muted, delegate { Edit(project, name, color, current); });
                 more.ToolTip = "编辑项目 · 名称和颜色用于所有便签";
@@ -312,7 +314,7 @@ namespace LightNote
                 else if (e.Key == Key.Up) FocusRow(index - 1);
                 else if (e.Key == Key.Home) FocusRow(0);
                 else if (e.Key == Key.End) FocusRow(visible.Count - 1);
-                else if (e.Key == Key.F2 && project != null && !proposed) Edit(project, name, color, current);
+                else if (e.Key == Key.F2 && stageProject == null && project != null && !proposed) Edit(project, name, color, current);
                 else return;
                 e.Handled = true;
             };
@@ -417,7 +419,8 @@ namespace LightNote
                 Project created = null;
                 try
                 {
-                    if (creating) created = controller.Tasks.CreateProject(input.Text.Trim(), color);
+                    if (creating) created = stageProject == null ? controller.Tasks.CreateProject(input.Text.Trim(), color) :
+                        stageProject(input.Text.Trim(), color);
                     else if (current()) controller.Tasks.EditProject(project, input.Text.Trim(), color);
                     else return;
                 }
@@ -445,7 +448,7 @@ namespace LightNote
             }
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
             actions.Children.Add(ActionButton("取消", back, false));
-            actions.Children.Add(ActionButton(creating ? "创建并选择" : "保存", save, true));
+            actions.Children.Add(ActionButton(stageProject != null ? "选用新项目" : creating ? "创建并选择" : "保存", save, true));
             At(footer, actions, 1);
             page.Children.Add(footer);
             FocusWhenReady(input);

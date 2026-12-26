@@ -11,7 +11,7 @@ namespace LightNote
         internal Project Project;
         internal Project Proposed;
         internal Project Destination { get { return Project ?? Proposed; } }
-        internal string Error, Body, Rule, Caption;
+        internal string Error, Body, Rule, Caption, SuggestedName;
         internal bool FromModel, ProjectOverridden;
         internal bool AddsTask { get { return Intent == null || Intent.Action == "add"; } }
         internal bool RoutesTask { get { return Intent != null && Intent.ProjectName != null &&
@@ -22,7 +22,12 @@ namespace LightNote
         {
             if (!CreatesProject || Error != null) throw new ArgumentException("请核对要新建的项目");
             if (Proposed != null) return Proposed;
-            var project = new Project { Name = LightNote.Project.Validate(store, null, Intent.ProjectName, 0),
+            return NewProject(store, draft, Intent.ProjectName);
+        }
+
+        internal static Project NewProject(NoteStore store, TaskDraft draft, string name)
+        {
+            var project = new Project { Name = LightNote.Project.Validate(store, null, name, 0),
                 Color = store.Projects.Count % 8 };
             // A synchronized, uncommitted draft has the same identity on both
             // computers. Independent uses of the same name remain independent.
@@ -132,8 +137,10 @@ namespace LightNote
                 }
                 var phrase = ProjectPhrase.Parse(text, store);
                 var c = phrase == null ? Operation(text) : null;
+                if (phrase == null && c == null) phrase = ProjectPhrase.ParseTaskHeader(store, text);
                 if (phrase != null)
                 {
+                    result.SuggestedName = phrase.SuggestedName;
                     if (!String.IsNullOrEmpty(phrase.Error)) result.Error = phrase.Error;
                     else
                     {
@@ -190,6 +197,7 @@ namespace LightNote
         internal string Describe()
         {
             var c = Intent;
+            if (c.Action == "add" && !RoutesTask) return null;
             if (ProjectOverridden) return "已选「" + (Project == null ? "未分类" : Project.Name) + "」" +
                 (c.CreateProject ? " · 不新建项目" : "");
             switch (c.Action)

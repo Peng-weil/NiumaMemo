@@ -96,9 +96,16 @@ namespace LightNote
             AutomationProperties.SetHelpText(row.Input, "可以直接写任务，也能输入「新建一个设计项目，明天交初稿」或「把交初稿改到周五」。");
             row.Hint.TextTrimming = TextTrimming.CharacterEllipsis;
             row.Hint.IsHitTestVisible = false; field.Children.Add(row.Hint);
-            row.Input.TextChanged += delegate
+            row.Input.TextChanged += delegate(object sender, TextChangedEventArgs change)
             {
                 bool wasEmpty = String.IsNullOrWhiteSpace(draft.Text);
+                // Replacing all text (including paste) may never pass through an
+                // empty draft. Date suppression and tags belong to the old text.
+                if (!wasEmpty && change.Changes.Any(c => c.Offset == 0 && c.RemovedLength == draft.Text.Length))
+                {
+                    draft.NoAutoDate = false;
+                    draft.Tags = null;
+                }
                 draft.Text = row.Input.Text;
                 draft.Track();
                 Cancel(row); row.Model = null;
@@ -127,6 +134,7 @@ namespace LightNote
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
                 {
+                    if (e.IsRepeat) { e.Handled = true; return; }
                     if (rows.Count == 1) Commit(row);
                     else if (rows.IndexOf(row) < rows.Count - 1) FocusRow(rows.IndexOf(row) + 1);
                     else if (!String.IsNullOrWhiteSpace(row.Input.Text)) ExpandBatch();
@@ -227,7 +235,7 @@ namespace LightNote
             row.ProjectButton.IsEnabled = !routed || flow.RoutesTask;
             ToolTipService.SetShowOnDisabled(row.ProjectButton, true);
             row.ProjectButton.ToolTip = !row.ProjectButton.IsEnabled ? flow.Caption + " · 回车确认" :
-                routed && flow.CreatesProject ? "回车新建「" + name + "」并添加任务 · 点击更改归属" :
+                routed && flow.CreatesProject ? "确认后新建「" + name + "」并添加任务 · 点击更改归属" :
                 "当前归属 · " + name + " · 点击更改项目";
             AutomationProperties.SetHelpText(row.ProjectButton, row.ProjectButton.ToolTip.ToString());
         }
@@ -242,7 +250,7 @@ namespace LightNote
             row.Input.ToolTip = row.Draft.Text.Length == 0 && !row.Input.IsKeyboardFocused ?
                 "试试「新建一个设计项目，明天交初稿」\n接着说「把刚才那条改到下周五」" : null;
             ToolTipService.SetPlacement(row.Input, System.Windows.Controls.Primitives.PlacementMode.Top);
-            row.Add.IsEnabled = !String.IsNullOrWhiteSpace(row.Draft.Text);
+            row.Add.IsEnabled = !String.IsNullOrWhiteSpace(row.Draft.Text) && (rows.Count != 1 || row.Pending == null);
             bool removable = owner.Note.Drafts.Count > 1 && !row.Add.IsEnabled;
             row.Add.Visibility = removable ? Visibility.Collapsed : Visibility.Visible;
             row.Remove.Visibility = removable ? Visibility.Visible : Visibility.Collapsed;
@@ -407,11 +415,18 @@ namespace LightNote
                     if (flow.Project != null && !controller.Store.Projects.Contains(flow.Project) &&
                         !selected.Any(r => routes[r].Proposed == flow.Project))
                         throw new ArgumentException("「" + flow.Project.Name + "」尚未创建，请一起添加或先提交建项目的那一行");
-                    inputs.Add(Snapshot(row, reference, flow));
+                    var item = Snapshot(row, reference, flow);
+                    if (rows.Count == 1 && ReviewBeforeSubmit(row, flow, item)) return;
+                    inputs.Add(item);
                 }
                 added = controller.Tasks.Add(inputs.Select(i => i.Prepared), owner.SelectedDay, owner.Note.Id, projects);
             }
             catch (ArgumentException e) { owner.Notice(e.Message); return; }
+            FinishSubmission(selected, all, inputs, projects, added);
+        }
+
+        void FinishSubmission(IList<DraftRow> selected, bool all, List<SubmittedTask> inputs, List<Project> projects, List<PlannerTask> added)
+        {
             for (int i = 0; i < selected.Count; i++)
             {
                 if (inputs[i].Request == null) continue;

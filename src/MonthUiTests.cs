@@ -60,6 +60,7 @@ namespace LightNote
                     var button = Named<Button>(view, name);
                     if (!button.IsEnabled) throw new InvalidOperationException("不可用的按钮 " + name);
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                    if (name == "添加任务 1") TaskReviewTests.ConfirmIfOpen(view);
                 };
                 window.ShowTasks(day); layout();
                 var composer = Visible<TaskComposer>(view).Single();
@@ -81,13 +82,13 @@ namespace LightNote
                 {
                     window.Width = width; layout();
                     var label = Visible<TextBlock>(row).Single(t => AutomationProperties.GetAutomationId(t) == "TaskTitle");
-                    var host = Visible<FrameworkElement>(row).Single(e => AutomationProperties.GetAutomationId(e) == "TaskDateDetail");
+                    var host = Visible<FrameworkElement>(row).Single(e => AutomationProperties.GetAutomationId(e) == "TaskDate");
                     // Measure the rendered caption, including button template padding and borders.
                     var date = Visible<TextBlock>(host).Single(t => t.Text.TrimEnd().EndsWith(month));
                     Point a = label.TranslatePoint(new Point(), view), b = date.TranslatePoint(new Point(), view);
                     check(label.Text == title && label.ActualWidth > 0 && date.ActualWidth > 0 &&
-                        b.Y > a.Y && Math.Abs(a.X - b.X) <= 1,
-                        width + " 宽下任务正文与计划月份实际文字左对齐，日期仅显示到月");
+                        b.X >= a.X + label.ActualWidth - 1 && date.Text == month,
+                        width + " 宽下月份显示在任务正文右侧，不重复展示日期字段名");
                 }
 
                 window.TaskMenu(task, row.BeginEdit, delegate { }, Visible<CheckBox>(row).Single());

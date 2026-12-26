@@ -18,8 +18,8 @@ $names = @('LightNote.exe','LightNote.exe.config','LICENSE.txt')
 $files = @($names | ForEach-Object { Join-Path $bin $_ })
 if ((Get-FileHash -LiteralPath (Join-Path $bin 'LICENSE.txt')).Hash -ne
     (Get-FileHash -LiteralPath (Join-Path $root 'LICENSE')).Hash) { throw 'Build license differs from LICENSE.' }
-$zip = Join-Path $dest 'NiumaMemo-v1.1-Portable.zip'
-$msi = Join-Path $dest 'NiumaMemo-v1.1-Setup.msi'
+$zip = Join-Path $dest 'NiumaMemo-v1.2-Portable.zip'
+$msi = Join-Path $dest 'NiumaMemo-v1.2-Setup.msi'
 Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Optimal
 & (Join-Path $PSScriptRoot 'build-msi.ps1') -BinDirectory $bin -OutputPath $msi
 

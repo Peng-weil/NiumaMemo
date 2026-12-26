@@ -28,6 +28,17 @@ namespace LightNote
                 marked.Insight.Tags.Select(t => t.Text).SequenceEqual(new[] { "X-27", "B6", "青鸟封板" }) &&
                 marked.Insight.Tags.All(t => t.Kind == "node"),
                 "括号内可有多个代号，明确标注的任意节点都能提取，普通日期不加时间标签");
+            const string numbered = "年前，核对稿件（试样K7、分组4.3）";
+            var codes = parse(numbered);
+            check(codes.DueOn == "2027-02-05" && codes.Text == "核对稿件" && codes.OriginalText == numbered &&
+                codes.Insight.Tags.Select(t => t.Text).SequenceEqual(new[] { "春节前", "试样K7", "分组4.3" }) &&
+                parse("核对稿件【分组4.3】").Text == "核对稿件",
+                "同组代号中的点分编号与节日分别保留，标题不重复编号");
+            check(new[] { "4.3", "截至4.3", "截止日期4.3", "明天4.3", "明年4.3", "日期2027.4.3",
+                "预算4.3", "总额4.3万元", "数量4.3份", "版本号4.3" }.All(value => !LocalTaskParser.SafeNode(value, true)) &&
+                parse("核对稿件（分组4.3）").Text == "核对稿件（分组4.3）" &&
+                parse("核对稿件（试样K7、预算4.3）").Text.Contains("预算4.3"),
+                "日期、数量、价格和孤立的小数不因括号内有编号而丢失");
             const string details = "核对数量（至少3份）（请勿删改）（仅内部使用）（PDF）";
             check(parse(details).Text == details && parse(details).Insight.Tags.Count == 0 &&
                 parse("审核里程碑27").Text == "审核里程碑27" && parse("核对（A1）的尺寸").Text == "核对（A1）的尺寸",
@@ -54,6 +65,13 @@ namespace LightNote
                     semantic.DueOn == "2027-02-05" && semantic.Insight.Metric == "两份" &&
                     semantic.Insight.Tags.Select(t => t.Text).SequenceEqual(new[] { "春节前", "青鸟封板", "首轮试读" }),
                     "一次模型请求能识别多个自定义节点，去重并拒绝虚构标签和数量");
+                fake.Reply = "{\"title\":\"核对稿件\",\"dateLabel\":\"试样K7\",\"metric\":null,\"dueOn\":\"2027-02-05\"," +
+                    "\"tentative\":false,\"timeText\":\"年前\",\"timeKind\":\"relative\",\"tags\":[" +
+                    "{\"kind\":\"node\",\"text\":\"试样K7\"},{\"kind\":\"node\",\"text\":\"分组4.3\"}]}";
+                var checkedCodes = analyze(numbered);
+                check(checkedCodes.Text == codes.Text && checkedCodes.DueOn == codes.DueOn &&
+                    MemoTag.Same(checkedCodes.Insight.Tags, codes.Insight.Tags),
+                    "模型返回的多节点与本地识别一致，点分编号不覆盖截止日期");
                 fake.Reply = "{\"title\":\"归档\",\"dateLabel\":null,\"metric\":null,\"dueOn\":\"2027-01-01\"," +
                     "\"tentative\":false,\"timeText\":\"青鸟封板\",\"timeKind\":\"relative\",\"tags\":[" +
                     "{\"kind\":\"node\",\"text\":\"青鸟封板\"},{\"kind\":\"node\",\"text\":\"不得\"}]}";
@@ -97,6 +115,41 @@ namespace LightNote
                 check(incomplete.Text == "核对清单" &&
                     incomplete.Insight.Tags.Select(t => t.Text).SequenceEqual(new[] { "春节前", "里程碑27" }),
                     "模型漏掉明确的里程碑标注时，保留本地提取的时间与节点");
+
+                const string request = "这件事也替我记一下";
+                Func<string, string, string, TaskDraft> prefixed = (source, prefix, title) => {
+                    fake.Reply = "{\"title\":\"" + title + "\",\"requestPrefix\":\"" + prefix + "\"," +
+                        "\"dateLabel\":null,\"metric\":null,\"dueOn\":null,\"tentative\":false," +
+                        "\"timeText\":null,\"timeKind\":\"none\",\"command\":null,\"tags\":[]}";
+                    return analyze(source);
+                };
+                const string plain = request + "，核对清单";
+                var captured = tasks.Add(new[] { parse(plain) }, day, note.Id).Single();
+                var stripped = prefixed(plain, request, "核对清单");
+                check(stripped.Text == "核对清单" && stripped.OriginalText == plain && stripped.DueOn == null &&
+                    tasks.ApplyRecognition(captured, stripped) && captured.Text == "核对清单" &&
+                    captured.OriginalText == plain && captured.DueOn == null && MemoTag.Read(captured).Count == 0,
+                    "无日期、指标或标签的口语请求也能在原任务上精简标题并保留原句");
+
+                const string spoken = request + "，尽量年前核对清单（试样K7）";
+                fake.Reply = "{\"title\":\"核对清单\",\"requestPrefix\":\"" + request + "\"," +
+                    "\"dateLabel\":\"试样K7\",\"metric\":null,\"dueOn\":\"2027-02-05\",\"tentative\":true," +
+                    "\"timeText\":\"年前\",\"timeKind\":\"relative\",\"command\":null,\"tags\":[" +
+                    "{\"kind\":\"time\",\"text\":\"年前\"},{\"kind\":\"node\",\"text\":\"试样K7\"}]}";
+                var spokenTask = analyze(spoken);
+                check(spokenTask.Text == "核对清单" && spokenTask.OriginalText == spoken &&
+                    spokenTask.DueOn == "2027-02-05" && spokenTask.Insight != null && spokenTask.Insight.Tentative &&
+                    spokenTask.Insight.Tags.Select(t => t.Kind + t.Text).SequenceEqual(new[] { "time春节前", "node试样K7" }),
+                    "去掉口语请求后仍保留原句、尽量完成的时间和自定义节点");
+
+                check(prefixed(plain, "帮我记一下", "核对清单").Text == plain &&
+                    prefixed("不要核对清单", "不要", "核对清单").Text == "不要核对清单" &&
+                    prefixed("至少三份，核对清单", "至少三份", "核对清单").Text == "至少三份，核对清单",
+                    "模型不能虚构请求前缀，也不能把否定词或数量要求当成请求语气删掉");
+                check(prefixed(request + "，核对附件和清单", request, "核对清单").Text.Contains("核对附件和清单") &&
+                    prefixed("整理材料，核对清单", "整理材料", "核对清单").Text == "整理材料，核对清单" &&
+                    prefixed(plain + "，再整理材料", request, "核对清单").Text.Contains("核对清单，再整理材料"),
+                    "模型不能借精简前缀删掉正文中段或省略前后任一项工作");
                 client.Clear();
             }
         }

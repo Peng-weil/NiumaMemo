@@ -117,6 +117,7 @@ namespace LightNote
                 ProjectOrderTests.Run(check);
                 ProjectLifecycleTests.Run(check);
                 ProjectRoutingTests.Run(root, check);
+                TaskReviewTests.Run(root, check);
                 ProjectPlanTests.Run(root, check);
                 TagEditorTests.Run(check);
                 TagWorkflowTests.Run(root, check);

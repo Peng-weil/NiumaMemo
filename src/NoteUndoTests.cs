@@ -52,21 +52,22 @@ namespace LightNote
                 store.PlannerTasks.Count == 6,
                 "两张便签删除任务后移除项目，再分别撤销，原位置只在本签让位且已删除项目不会复活");
 
-            var stages = new List<PlanStage> { new PlanStage { Text = "初稿", DueOn = Planner.DateKey(day.AddDays(2)) } };
+            var stages = new List<PlanStage> { new PlanStage { Text = "初稿", DueOn = Planner.DateKey(day.AddDays(2)) },
+                new PlanStage { Text = "复核", DueOn = Planner.DateKey(due) } };
             var plan = tasks.SavePlan(null, "完成报告", due, null, stages, day, a.Id);
-            var stage = plan.Stages.Single();
+            var stage = plan.Stages[0];
             tasks.SetStageDone(plan, stage, true, day);
             tasks.Complete(right[0], true, day);
             bool rejected = false;
             try { tasks.SavePlan(plan, "错误更新", due, null, stages, day, b.Id); }
             catch (ArgumentException) { rejected = true; }
-            check(rejected && plan.Text == "完成报告" && plan.NoteId == a.Id && plan.Stages.Single() == stage &&
+            check(rejected && plan.Text == "完成报告" && plan.NoteId == a.Id && plan.Stages[0] == stage &&
                 stage.Done && tasks.UndoLabelFor(a.Id) == "撤销阶段完成" && tasks.UndoLabelFor(b.Id) == "撤销完成" &&
                 tasks.UndoCompletion(a.Id) && !stage.Done && right[0].Done && tasks.CanUndoFor(b.Id),
                 "跨签修改计划被拒绝，阶段和另一张便签的完成状态可独立撤销");
             tasks.SetStageDone(plan, stage, true, day);
             tasks.SavePlan(plan, "修改报告", due, null, stages, day, a.Id);
-            check(!tasks.CanUndoFor(a.Id) && plan.Stages.Single().Done && tasks.UndoCompletion(b.Id) && !right[0].Done,
+            check(!tasks.CanUndoFor(a.Id) && plan.Stages[0].Done && tasks.UndoCompletion(b.Id) && !right[0].Done,
                 "编辑计划只移除本签失效的阶段撤销，不清除其他便签的历史");
 
             tasks.SetDeadline(addedB, due);

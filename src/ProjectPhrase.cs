@@ -7,7 +7,7 @@ namespace LightNote
     // date/intent recognizer, and previews must never mutate the project list.
     internal sealed class ProjectPhrase
     {
-        internal string Name, Body = "", Error;
+        internal string Name, Body = "", Error, SuggestedName;
         internal bool Create;
 
         const string Polite = @"^(?:(?:请|麻烦|劳烦)你?\s*)?(?:(?:帮我|给我|为我|替我|帮忙)\s*)?";
@@ -27,11 +27,19 @@ namespace LightNote
         const string Direct = @"(?<direct>(?=" + Task + @"))";
         const string Separator = @"(?:[，,。；;：:！!]\s*|$)";
         const string NameCue = @"(?:名(?:字|称)?(?:为|是|就?叫)|就?叫(?:做|作)?|取名为?|命名为)";
-        static readonly Regex NewProject = Pattern(Polite + @"(?:新建|创建|建立|(?:建|新设)(?=一?个|项目)|添加|新增|另建|设立)\s*(?:一个|个(?!人|性|体|税|案|别))?\s*");
+        const string One = @"(?:一个|个(?!人|性|体|税|案|别))";
+        static readonly Regex NewProject = Pattern(Polite + @"(?:新建|创建|建立|(?:建|新设)(?=一?个|项目)|添加|新增|另建|设立)\s*" + One + @"?\s*");
         static readonly Regex Named = Pattern(@"^项目(?:\s*(?:[，,]\s*(?:项目)?)?(?:" + NameCue +
             @"\s*[：:]?|(?:名|名称|名字)?[：:])|\s+|(?=[「“‘『""《【]))\s*");
         static readonly Regex Introduce = Pattern("^" + NameCue + @"\s*[：:]?\s*");
         static readonly Regex Suffix = Pattern("^" + NamePart + @"项目\s*(?:" + Separator + "|" + Direct + ")");
+        // A named task needs a separate, nonempty body. A title ending in
+        // “任务” alone is never a request to create a project.
+        static readonly Regex TaskHeader = Pattern(Polite + @"(?:新建|创建|添加|新增|记下|[建加记](?=一?[个条项]))\s*" +
+            @"(?:" + One + @"|一[条项]|[条项](?=" + TaskNoun + @"))?\s*" +
+            @"(?<name>" + QuotedName + @"(?:\s*项目)?(?:\s*的)?\s*|" + Part + @"{0,40}?)" + TaskNoun + @"\s*[，,：:；;]\s*");
+        static readonly Regex TaskModifier = Pattern(@"(?:阶段性?|长期|短期|临时|日常|常规|普通|重复|定期|每日|每天|每周|每月|工作日|" +
+            @"一次性|定时|周期性?|紧急|重要|优先级|待办|任务|便签|笔记|未分类|全部)$");
         static readonly Regex NewName = Pattern("^" + RouteName + "(?:" + Separator + "|(?=" + Join + Action + @")|(?<=项目)" + Direct + ")");
         static readonly Regex Switch = Pattern(Polite + @"(?:切换到|切到|进入|打开|选择|切换至|切至|选中)\s*");
         const string Route = Polite + @"(?:在|给|为|往|向)\s*";
@@ -108,6 +116,33 @@ namespace LightNote
             Match label = ShortForm.Match(text);
             if (!label.Success || label.Length == text.Length) return null;
             return Resolve(store, label.Groups["name"].Value, text.Substring(label.Length), false, true);
+        }
+
+        // Extracting the work and choosing its destination are independent.
+        // An unknown name here is only an option in the confirmation form.
+        internal static ProjectPhrase ParseTaskHeader(NoteStore store, string text)
+        {
+            if (store == null || text.IndexOfAny(new[] { '\r', '\n' }) >= 0) return null;
+            var header = TaskHeader.Match(text);
+            if (!header.Success) return null;
+            string body = text.Substring(header.Length);
+            if (EmptyBody.IsMatch(body)) return null;
+            string name = header.Groups["name"].Value.Trim();
+            if (name.Length == 0) return new ProjectPhrase { Body = body };
+            if (name == "分阶段" || name == "阶段性") return null;
+
+            if (InputWorkflow.FindProject(store, name) != null)
+                return Resolve(store, name, body, false, true);
+            if (name.EndsWith("的", StringComparison.Ordinal)) name = name.Substring(0, name.Length - 1).TrimEnd();
+            var known = Resolve(store, name, body, false, true);
+            if (known != null) return known;
+            if (name.EndsWith("项目", StringComparison.Ordinal)) name = name.Substring(0, name.Length - 2).TrimEnd();
+            var quote = Quoted.Match(name);
+            if (quote.Success) name = name.Substring(1, name.Length - 2).Trim();
+            else if (NotName.IsMatch(name) || TaskModifier.IsMatch(name) ||
+                LocalTaskParser.HasTimeHint(name) || LocalTaskParser.ProtectedText(name) ||
+                name.IndexOfAny("「」“”‘’『』\"《》【】".ToCharArray()) >= 0) return null;
+            return new ProjectPhrase { Body = body, SuggestedName = name };
         }
 
         static ProjectPhrase Resolve(NoteStore store, string raw, string body, bool create, bool implicitRoute, bool explicitTask = false)

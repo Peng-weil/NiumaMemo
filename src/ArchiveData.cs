@@ -83,10 +83,14 @@ namespace LightNote
         // representation. Keep the original bytes for revision checks and backups.
         internal ArchiveContents ForMerge()
         {
-            if (!Tasks.Any(t => t.Tags == null && !String.IsNullOrEmpty(t.DateLabel) &&
-                !String.IsNullOrEmpty(t.OriginalText))) return this;
+            if (!Tasks.Any(t => (!t.Done && t.HasStages && t.NextStage == null) ||
+                (t.Tags == null && !String.IsNullOrEmpty(t.DateLabel) && !String.IsNullOrEmpty(t.OriginalText)))) return this;
             var copy = new ArchiveContents { Notes = Notes, Projects = Projects, Tasks = ArchiveJson.Copy(Tasks) };
-            foreach (var task in copy.Tasks) MemoTag.Upgrade(task);
+            foreach (var task in copy.Tasks)
+            {
+                MemoTag.Upgrade(task);
+                if (!task.Done) task.RefreshStageCompletion();
+            }
             return copy;
         }
         internal bool InitialBlank

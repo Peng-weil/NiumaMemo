@@ -192,7 +192,7 @@ namespace LightNote
             Grid message = TwoColumns();
             toastText = Ui.Text("", 12, "#718469"); toastText.TextTrimming = TextTrimming.CharacterEllipsis;
             message.Children.Add(toastText);
-            undoButton = Ui.Button("撤销", "撤销上次完成或删除", delegate { controller.Tasks.UndoCompletion(Note.Id); });
+            undoButton = Ui.Button("撤销", "撤销上次完成或删除", UndoTaskChange);
             undoButton.FontSize = 12; undoButton.MinHeight = 28; undoButton.Padding = new Thickness(7, 2, 0, 2);
             Grid.SetColumn(undoButton, 1); message.Children.Add(undoButton);
             viewAdded = Ui.Button("查看", "查看刚保存的任务", delegate {
@@ -411,6 +411,12 @@ namespace LightNote
             toast.Visibility = Visibility.Visible; toastTimer.Start();
         }
         void DismissNotice() { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; outsideTask = null; }
+        void UndoTaskChange()
+        {
+            var restored = controller.Tasks.UndoTargetFor(Note.Id);
+            if (restored != null && controller.Tasks.UndoCompletion(Note.Id) && Note.View == "tasks")
+                board.Reveal(restored);
+        }
         internal void RevealProject(PlannerTask task)
         {
             if (!Project.Matches(Note.ProjectFilter, task.ProjectId))
@@ -430,7 +436,7 @@ namespace LightNote
                 FilterProjects(tasks[0].ProjectId ?? (controller.Store.Projects.Count == 0 ? null : Project.Unclassified));
             else if (tasks.Count > 1 && tasks.Any(t => !Project.Matches(Note.ProjectFilter, t.ProjectId)))
                 FilterProjects(null);
-            int notShown = tasks.Count(t => !Planner.IsPending(t, selectedDay));
+            int notShown = tasks.Count(t => t.Repeat == "weekdays" && !Planner.IsPending(t, selectedDay));
             var outside = tasks.FirstOrDefault(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
             var last = tasks.LastOrDefault(t => Planner.IsPending(t, selectedDay) && Project.Matches(Note.ProjectFilter, t.ProjectId));
             if (last != null) board.Reveal(last);
@@ -443,7 +449,7 @@ namespace LightNote
             else if (notShown > 0) Notice("已保存，周一显示 " + notShown + " 条重复任务");
             else if (newProject) Notice(tasks.Count == 1 ? "已新建「" + created[0].Name + "」并添加任务" :
                 "已新建 " + created.Count + " 个项目，添加 " + tasks.Count + " 条任务");
-            else if (firstTask) Notice("点文字编辑，勾右侧方框完成，右键可编辑标签");
+            else if (firstTask && tasks.Count > 0) Notice(tasks[0].HasStages ? "勾完全部阶段，任务自动完成" : "点文字编辑，勾右侧方框完成，右键可编辑标签");
         }
         public void DayChanged(DateTime day)
         {
@@ -529,6 +535,12 @@ namespace LightNote
         }
         void ShowOverlay(FrameworkElement content, double width, IInputElement focus, TextBox initialField = null)
         {
+            if (reviewEditor != null && overlay.Children.Count == 1 &&
+                (content is CalendarPanel || content is ProjectPicker || content is TagEditor))
+            {
+                reviewPlate = overlay.Children[0];
+                reviewReturn = returnFocus;
+            }
             if (planEditor != null && overlay.Children.Count == 1 && (content is CalendarPanel || content is ProjectPicker))
             {
                 planPlate = overlay.Children[0];
@@ -555,9 +567,10 @@ namespace LightNote
                     item.MinHeight = 26; item.Padding = new Thickness(9, 2, 9, 2);
                 }
             }
-            var viewport = new ScrollViewer { Content = content is PlanEditor ? null : content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            bool ownScroll = content is PlanEditor || content is TaskReview;
+            var viewport = new ScrollViewer { Content = ownScroll ? null : content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-            Border plate = new Border { Background = Ui.Brush(palette.Paper), BorderBrush = Ui.Brush(palette.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), MaxWidth = width, Margin = new Thickness(12, inset, 12, inset), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Child = content is PlanEditor ? content : viewport, Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.15 } }; overlay.Children.Add(plate); overlay.Visibility = Visibility.Visible;
+            Border plate = new Border { Background = Ui.Brush(palette.Paper), BorderBrush = Ui.Brush(palette.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), MaxWidth = width, Margin = new Thickness(12, inset, 12, inset), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Child = ownScroll ? content : viewport, Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.15 } }; overlay.Children.Add(plate); overlay.Visibility = Visibility.Visible;
             doubleTab.Reset(); KeyboardNavigation.SetTabNavigation(plate, KeyboardNavigationMode.Cycle);
             Panel panel = content as Panel;
             if (initialField != null)
@@ -583,7 +596,8 @@ namespace LightNote
         }
         void CloseOverlay(bool restoreFocus)
         {
-            if (overlay == null || KeepPlanOpen(restoreFocus)) return; openCommands = null; overlay.Visibility = Visibility.Collapsed; overlay.Children.Clear();
+            if (overlay == null || KeepPlanOpen(restoreFocus) || KeepReviewOpen(restoreFocus)) return;
+            openCommands = null; overlay.Visibility = Visibility.Collapsed; overlay.Children.Clear();
             if (restoreFocus) { FrameworkElement element = returnFocus as FrameworkElement; if (element != null && element.IsVisible) element.Focus(); else FocusView(); } returnFocus = null;
         }
 

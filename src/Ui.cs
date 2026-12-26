@@ -88,15 +88,15 @@ namespace LightNote
             bool holiday = kind == null ? HolidayCalendar.IsLabel(label) : kind == "time";
             string ink = holiday ? (palette.Key == "dark" ? "#FFAC94" : "#AE4436") : palette.Ink;
             badge.Background = Brush(holiday ? (palette.Key == "dark" ? "#393037" : "#FCEBE6") : palette.Line);
-            badge.Padding = new Thickness(5, 1, 5, 1);
-            badge.CornerRadius = new CornerRadius(4); badge.VerticalAlignment = VerticalAlignment.Center;
+            badge.Padding = new Thickness(4, 0.5, 4, 0.5);
+            badge.CornerRadius = new CornerRadius(3); badge.VerticalAlignment = VerticalAlignment.Center;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             if (holiday && label.StartsWith("春节"))
             {
-                var icon = Glyph("lantern", ink, 13);
+                var icon = Glyph("lantern", ink, 11);
                 icon.Margin = new Thickness(0, 0, 2, 0); row.Children.Add(icon);
             }
-            var name = Text(label, 11, ink);
+            var name = Text(label, 10.5, ink);
             name.TextTrimming = TextTrimming.CharacterEllipsis; name.MaxWidth = 60;
             row.Children.Add(name); badge.Child = row; badge.ToolTip = label;
             AutomationProperties.SetName(badge, "重要节点 " + label);
@@ -163,12 +163,12 @@ namespace LightNote
     <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
       <Grid Width='21' Height='21' Background='Transparent'>
-        <Border x:Name='Box' Margin='3' CornerRadius='3' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1.1'/>
-        <Path x:Name='Tick' Data='M 6.5,10.5 L 9.4,13.3 L 14.6,7.9' StrokeThickness='1.8' Stroke='{TemplateBinding Background}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Visibility='Collapsed'/>
+        <Border x:Name='Box' Margin='4' CornerRadius='2' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1.1'/>
+        <Path x:Name='Tick' Data='M 7,10.5 L 9.5,13 L 14,8' StrokeThickness='1.5' Stroke='{TemplateBinding Background}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Visibility='Collapsed'/>
       </Grid><ControlTemplate.Triggers>
         <Trigger Property='IsChecked' Value='True'><Setter TargetName='Box' Property='Background' Value='{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}'/><Setter TargetName='Box' Property='BorderBrush' Value='{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}'/><Setter TargetName='Tick' Property='Visibility' Value='Visible'/></Trigger>
         <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Box' Property='Opacity' Value='0.65'/></Trigger>
-        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Box' Property='BorderThickness' Value='2.5'/></Trigger>
+        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Box' Property='BorderThickness' Value='2'/></Trigger>
       </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType='ScrollBar'>

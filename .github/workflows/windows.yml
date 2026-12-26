@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Release v1.1 - '))
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Release v1.2 - '))
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
@@ -23,7 +23,7 @@ jobs:
         id: build
         shell: pwsh
         run: |
-          # The v1.1 installer accepts only the exact release version.
+          # The v1.2 installer accepts only the exact release version.
           if (Select-String -Quiet -LiteralPath src/AssemblyInfo.cs -Pattern 'AssemblyInformationalVersion\("[0-9.]+-preview\.') {
             ./test.ps1 -NoLocalUpdate
           } else {
@@ -36,7 +36,7 @@ jobs:
         run: ./packaging/check-install.ps1
 
   release:
-    if: github.repository == 'Peng-weil/NiumaMemo' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v1.1 - ')))
+    if: github.repository == 'Peng-weil/NiumaMemo' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v1.2 - ')))
     runs-on: windows-2022
     timeout-minutes: 15
     permissions:
@@ -49,16 +49,16 @@ jobs:
       - name: Build, test and package the tested executable
         shell: pwsh
         run: ./packaging/package.ps1
-      - name: Check clean install, upgrades from v1.0 and v1.0.1, and data retention
+      - name: Check clean install, upgrades from v1.0, v1.0.1 and v1.1, and data retention
         shell: pwsh
         run: ./packaging/check-install.ps1 -UpgradeFromV1
-      - name: Publish v1.1 and its SHA-256 checksums
+      - name: Publish v1.2 and its SHA-256 checksums
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = @('dist/NiumaMemo-v1.1-Setup.msi','dist/NiumaMemo-v1.1-Portable.zip','dist/SHA256SUMS.txt')
-          gh release create v1.1 @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title '牛马备忘录 v1.1 · Niuma Memo' --notes-file docs/v1.1.md --latest
+          $files = @('dist/NiumaMemo-v1.2-Setup.msi','dist/NiumaMemo-v1.2-Portable.zip','dist/SHA256SUMS.txt')
+          gh release create v1.2 @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title '牛马备忘录 v1.2 · Niuma Memo' --notes-file docs/v1.2.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not create release. Existing releases will never be overwritten.' }
-          gh release view v1.1 --repo $env:GITHUB_REPOSITORY --json url,assets,tagName
+          gh release view v1.2 --repo $env:GITHUB_REPOSITORY --json url,assets,tagName

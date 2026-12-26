@@ -27,6 +27,9 @@ namespace LightNote
         {
             string text = (draft.Text ?? "").Trim();
             if (draft.SkipRecognition || draft.Repeat != null || text.Length == 0 || text.Length > 3000) return draft;
+            bool hasPrefix = model != null && model.VerifiedTitle && !String.IsNullOrEmpty(model.RequestPrefix) &&
+                text.StartsWith(model.RequestPrefix, StringComparison.Ordinal) && text.Length > model.RequestPrefix.Length;
+            if (hasPrefix) text = text.Substring(model.RequestPrefix.Length);
             TaskInsight local = LocalTaskParser.Parse(text, day);
             TaskInsight schedule = local != null && local.DueOn != null ? local : model;
             if (local != null && local.DateLabel != null && local.DueOn == null &&
@@ -61,7 +64,7 @@ namespace LightNote
             string metric = local == null ? null : local.Metric;
             if (metric == null && model != null && !String.IsNullOrWhiteSpace(model.Metric) &&
                 text.IndexOf(model.Metric, StringComparison.OrdinalIgnoreCase) >= 0) metric = model.Metric;
-            if (!inferred && !needsDate && label == null && String.IsNullOrWhiteSpace(metric) &&
+            if (!hasPrefix && !inferred && !needsDate && label == null && String.IsNullOrWhiteSpace(metric) &&
                 !(semantic && local != null && local.ProjectEvent)) return draft;
 
             // Only remove a scheduling phrase when we have kept its meaning.

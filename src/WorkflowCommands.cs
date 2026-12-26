@@ -119,8 +119,7 @@ namespace LightNote
                     case "complete":
                         heading = "标记完成"; button = "完成";
                         if (task.Repeat != null) summary += "\n仅勾选 " + Planner.DateKey(day);
-                        if (task.HasStages && task.Stages.Any(s => !s.Done))
-                            summary += "\n还有 " + task.Stages.Count(s => !s.Done) + " 个阶段未完成，会一起移出待办";
+                        if (task.HasStages) throw new ArgumentException("请逐项勾选阶段，最后一个阶段完成后任务会自动完成");
                         change = delegate { service.Complete(task, true, day); };
                         break;
                     case "remove":
@@ -164,7 +163,7 @@ namespace LightNote
                         string currentDate = task.MonthOnly && task.DueDate.HasValue ?
                             TaskRecognition.MonthText(task.DueDate.Value) : due ?? "无截止日期";
                         summary += "\n" + currentDate + "  →  " + Planner.DateKey(next);
-                        change = delegate { service.SetDeadline(task, next, parsed); };
+                        change = delegate { service.SetDeadline(task, next, parsed); owner.RevealProject(task); };
                         break;
                     default: throw new ArgumentException("暂不支持这项操作");
                 }

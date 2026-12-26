@@ -196,7 +196,8 @@ namespace LightNote
             string group = ProjectOrder.Grouped(owner.Note, store) ? "按项目" : owner.Note.ManualDeadlineOrder ? "手动" : "按时间";
             string hint = hidden > 0 ? "另有 " + hidden + " 个项目 · " : "";
             more.ToolTip = hint + "筛选、分组和管理项目 · Ctrl+P\n拖动顶部项目，可按项目顺序分组";
-            if (owner.Note.ManualDeadlineOrder) more.ToolTip = "已手动调整顺序，选择「按时间」恢复按截止日期排序";
+            if (owner.Note.ManualDeadlineOrder)
+                more.ToolTip = hint + "已手动排序，重新选择「按项目」或「按时间」可恢复组内按截止日期排序";
             if (hidden > 0) content.Children.Add(Ui.Text((hidden < 100 ? "+" + hidden : "…") + "  ", 11, colors.Muted));
             content.Children.Add(Ui.Text(group, 11.5, colors.Muted));
             content.Children.Add(Ui.Glyph("down", colors.Muted, 12));

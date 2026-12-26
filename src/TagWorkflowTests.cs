@@ -33,6 +33,7 @@ namespace LightNote
                     var button = MonthUiTests.Named<Button>(view, name);
                     if (!button.IsEnabled) throw new InvalidOperationException(name);
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                    if (name == "添加任务 1") TaskReviewTests.ConfirmIfOpen(view);
                 };
                 Func<int, TextBox> field = n => MonthUiTests.Named<TextBox>(view, "标签名称 " + n);
                 Func<int, CheckBox> show = n => MonthUiTests.Named<CheckBox>(view, "显示标签 " + n);
@@ -62,7 +63,7 @@ namespace LightNote
                     dot.ToolTip.ToString().Contains(project.Name), "选中项目后仍有可点击的项目色点，悬停可看全名");
                 click("编辑标签：整理清单");
                 show(1).IsChecked = true; click("添加标签"); field(3).Text = "本轮"; click("时间标签 3"); click("保存标签");
-                check(printed("春节前") && printed("复核关口") && printed("本轮") && printed("截止日期  2027.2.5") &&
+                check(printed("春节前") && printed("复核关口") && printed("本轮") && printed("2.5") &&
                     task.Tags[2].LinkedDue == null, "保存后可添加独立时间标签并恢复显示，使用统一的截止日期");
                 click("编辑标签：整理清单"); click("删除标签 1"); click("取消标签编辑");
                 check(task.Tags.Count == 3 && printed("春节前"), "取消编辑不会删除已存标签");
@@ -86,8 +87,23 @@ namespace LightNote
                 var monthly = store.PlannerTasks.Last();
                 var monthRow = MonthUiTests.Visible<TaskRowView>(view).Single(r => r.Task == monthly);
                 check(monthly.MonthOnly && MemoTag.Read(monthly).Count == 0 && MonthUiTests.Visible<TextBlock>(monthRow)
-                    .Any(t => t.Text == "截止日期  2027年3月") && NoteLookup.Find(note, store.PlannerTasks, "2027-03-31", day) == null,
-                    "月份精度与具体日期使用同一字段名，显示、查找均不虚构月底截止");
+                    .Any(t => t.Text == "2027年3月") && NoteLookup.Find(note, store.PlannerTasks, "2027-03-31", day) == null,
+                    "月份精度与具体日期使用同一列，显示、查找均不虚构月底截止");
+                input.Text = "2月28日复核材料"; click("添加任务 1"); layout();
+                var plain = MonthUiTests.Visible<TaskRowView>(view).Single(r => r.Task == store.PlannerTasks.Last());
+                Func<TaskRowView, Button> deadline = r => MonthUiTests.Visible<Button>(r).Single(b =>
+                    AutomationProperties.GetAutomationId(b) == "TaskDate");
+                Func<FrameworkElement, double> right = e => e.TranslatePoint(new Point(e.ActualWidth, 0), view).X;
+                foreach (var width in new[] { 344, 448, 582 })
+                {
+                    window.Width = width; layout();
+                    var dates = new[] { deadline(row), deadline(monthRow), deadline(plain) };
+                    check(dates.Max(right) - dates.Min(right) < 1 && dates[0].FontSize == dates[2].FontSize &&
+                        dates[0].Content.ToString() == "1.3" && dates[2].Content.ToString() == "2.28" &&
+                        Math.Abs(right(MonthUiTests.Visible<CheckBox>(row).Single()) -
+                            right(MonthUiTests.Visible<CheckBox>(plain).Single())) < 1,
+                        width + " 宽下有标签、无标签与仅月份的任务日期和勾选框同列显示");
+                }
             }
             finally { control.Exiting = true; window.Close(); control.Dispose(); }
 

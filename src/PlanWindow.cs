@@ -114,7 +114,13 @@ namespace LightNote
                     if (command != null) composer.ConsumePlanDraft(command);
                     else if (consume) composer.ConsumePlanDraft(draft);
                     CloseOverlay(false);
-                    AfterAdd(new List<PlannerTask> { saved }, creating == null ? null : new List<Project> { creating }, explicitRoute);
+                    if (task == null)
+                        AfterAdd(new List<PlannerTask> { saved }, creating == null ? null : new List<Project> { creating }, explicitRoute);
+                    else
+                    {
+                        RevealProject(saved);
+                        if (saved.Done) Notice("全部阶段已完成 · " + saved.Text);
+                    }
                     controller.Flush();
                     if (task == null) composer.FocusFirst();
                 }, initial, pending, existingTask: task != null);
@@ -123,15 +129,6 @@ namespace LightNote
             editor.Start(stageId);
         }
 
-        internal void ConfirmPlanDone(PlannerTask task, DateTime day, IInputElement back)
-        {
-            var panel = MenuPanel("提前完成总任务？");
-            var info = Ui.Text("还有 " + task.Stages.Count(s => !s.Done) + " 个阶段未完成。完成总任务后，未完成的阶段会保留进度并一起移出待办。", 12, palette.Muted);
-            info.TextWrapping = TextWrapping.Wrap; info.Margin = new Thickness(8, 6, 8, 10); panel.Children.Add(info);
-            MenuAction(panel, "继续执行", "继续执行", delegate { Keyboard.Focus(back); });
-            MenuAction(panel, "完成总任务", "确认完成总任务", delegate { controller.Tasks.Complete(task, true, day); });
-            ShowOverlay(panel, 274, back);
-        }
     }
 
     public sealed partial class TaskComposer

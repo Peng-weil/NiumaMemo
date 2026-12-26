@@ -115,13 +115,40 @@ namespace LightNote
                 click(menu); click("按时间分组");
                 check(!note.ManualDeadlineOrder && tasks().Where(t => t.DueDate.HasValue).SequenceEqual(new[] { early, middle, late }),
                     "重新选择按时间，恢复自动日期顺序");
-                late.Stages = new List<PlanStage> { new PlanStage { Text = "校对", DueOn = "2027-04-07" } };
+                late.Stages = new List<PlanStage> { new PlanStage { Text = "校对", DueOn = "2027-04-07" },
+                    new PlanStage { Text = "提交", DueOn = late.DueOn } };
                 window.ShowTasks(day); layout();
                 check(tasks().First(t => t.DueDate.HasValue) == late && board.EarliestLabel == "最早 4.7",
                     "按时间排序与页脚最早任务采用同一个阶段日期");
                 controller.Tasks.SetStageDone(late, late.Stages[0], true, day); layout();
                 check(tasks().Where(t => t.DueDate.HasValue).SequenceEqual(new[] { early, middle, late }),
                     "完成阶段后按下一次实际到期日更新位置");
+                var between = add(b, "2027-04-22");
+                window.Height = 580;
+                window.FilterProjects(a.Id); layout();
+                Func<PlannerTask, TaskRowView> row = item => Visible<TaskRowView>(board).Single(r => r.Task == item);
+                var sameGap = row(middle).TranslatePoint(new Point(8, row(middle).ActualHeight - 2), board);
+                var before = store.PlannerTasks.Select(t => t.Order).ToList();
+                board.TrackDrag(row(late), sameGap); board.DropRow(row(late)); layout();
+                check(!note.ManualDeadlineOrder && store.PlannerTasks.Select(t => t.Order).SequenceEqual(before),
+                    "仅看一个项目时把任务拖回原位，不改变其他项目或切换手动排序");
+                var beforeMiddle = row(middle).TranslatePoint(new Point(8, 2), board);
+                board.TrackDrag(row(late), beforeMiddle); board.DropRow(row(late)); layout();
+                check(note.ManualDeadlineOrder && tasks().SequenceEqual(new[] { early, late, middle }),
+                    "同一筛选下实际拖到上一条之前可以正常调整顺序");
+                click(menu); click("按项目分组");
+                check(!note.ManualDeadlineOrder && tasks().Where(t => t.ProjectId == a.Id).SequenceEqual(new[] { early, middle, late }) &&
+                    tasks().Contains(between), "重新选择按项目恢复组内日期排序，同时保留其他项目");
+                var month = add(a, "2027-04-30"); month.MonthOnly = true; month.Tentative = true;
+                window.ShowTasks(day); layout();
+                check(tasks().Where(t => t.ProjectId == a.Id).SequenceEqual(new[] { early, middle, late, month }),
+                    "项目内混合本月和明确日期时不被近期分组打断");
+                board.Step(row(middle), -1); layout();
+                check(note.ManualDeadlineOrder && tasks().First(t => t.ProjectId == a.Id) == middle,
+                    "按项目排列时可跨原先的近期、长期边界调整有日期的任务");
+                click(menu); click("按时间分组");
+                check(!note.ManualDeadlineOrder && board.EarliestLabel == "最早 4.8",
+                    "恢复时间分组后仍定位真正最早的截止日期");
             }
             finally { controller.Exiting = true; window.Close(); controller.Dispose(); }
         }

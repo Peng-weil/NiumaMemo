@@ -167,9 +167,23 @@ namespace LightNote
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
             };
             Func<TextBox> input = () => Find<TextBox>(content, "新增任务 1");
-            Func<string, PlannerTask> add = delegate(string text)
+            Action<string> enter = delegate(string text) { input().Text = text; click("添加任务 1"); };
+            Action repeat = delegate
             {
-                input().Text = text; click("添加任务 1");
+                // A disabled button and an in-flight guard are equally safe.
+                if (Find<Button>(content, "添加任务 1").IsEnabled) click("添加任务 1");
+            };
+            Func<TextBox> review = delegate
+            {
+                Wait(delegate { layout(); return Find<TextBox>(content, "确认任务标题") != null; }, "打开确认任务");
+                return Find<TextBox>(content, "确认任务标题");
+            };
+            Func<PlannerTask> confirm = delegate
+            {
+                review();
+                int count = store.PlannerTasks.Count;
+                click("确认添加"); Drain();
+                if (store.PlannerTasks.Count != count + 1) throw new InvalidOperationException("确认后应只添加一条任务");
                 return store.PlannerTasks.Last();
             };
             Action configure = delegate
@@ -180,17 +194,22 @@ namespace LightNote
             Action<PlannerTask> finish = task => Wait(() => controller.RecognitionStatus(task) != "正在识别", task.Text);
             window.ShowTasks(Day); layout();
 
-            var local = add("明天检查设备"); Drain();
+            enter("明天检查设备");
+            check(review().Text == "检查设备" && store.PlannerTasks.Count == 0 && file.Load().PlannerTasks.Count == 0,
+                "未配置 AI 时自动提取的标题和日期也先确认，不提前写入任务");
+            var local = confirm();
             check(local.DueOn == "2026-01-13" && offline.Count == 0 && controller.RecognitionStatus(local) == null,
                 "未配置时只按本地规则添加，任务不进入识别队列");
             configure();
             store.ManualRecognitionOnly = true; controller.ModelsChanged();
-            var manual = add("明天记录温度"); Drain();
+            enter("明天记录温度");
+            var manual = confirm();
             check(manual.DueOn == "2026-01-13" && offline.Count == 0 && file.Load().ManualRecognitionOnly,
                 "手动模式照常保存任务和本地日期，重开仍关闭自动识别");
             store.ManualRecognitionOnly = false; controller.ModelsChanged();
             click("设置重复 1"); click(WorkDates.RuleLabel("daily"));
-            var routine = add("整理笔记");
+            enter("整理笔记");
+            var routine = store.PlannerTasks.Last();
             input().Text = "明天提交周报"; click("保留原文 1"); click("添加任务 1"); Drain();
             var ignored = store.PlannerTasks.Last();
             check(routine.Repeat == "daily" && ignored.Text == "明天提交周报" && ignored.DueOn == null && offline.Count == 0,
@@ -198,17 +217,25 @@ namespace LightNote
 
             string firstProject = store.Projects[0].Id, nextProject = store.Projects[1].Id;
             window.FilterProjects(firstProject);
+            // Multi-line capture keeps its non-blocking enrichment pipeline.
+            // Exercise it independently of the single-task confirmation form.
             const string original = When + "交付甲等样品";
-            var first = add(original);
+            const string companion = "清点丁等样品";
+            input().RaiseEvent(new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText, original + "\n" + companion),
+                false, DataFormats.UnicodeText));
+            click("添加全部草稿任务");
+            var first = store.PlannerTasks.Single(t => t.Text == original);
+            var second = store.PlannerTasks.Single(t => t.Text == companion);
             var disk = file.Load();
             var saved = disk.PlannerTasks.Single(t => t.Id == first.Id);
             check(saved.Text == original && saved.ProjectId == firstProject && saved.DueOn == null &&
                 disk.Notes.Single().Drafts.Single().Text == "" && input().Text == "" &&
                 controller.RecognitionStatus(first) == "正在识别" && offline.Count == 0,
-                "单条添加立即写盘并清空输入框，后台请求在保存后开始");
+                "多条粘贴一起添加立即写盘并清空输入框，后台请求在保存后开始");
             window.FilterProjects(nextProject);
             const string draft = "下一条仍在编辑";
             input().Text = draft;
+            offline.Request(companion).Reply("丁等"); finish(second);
             offline.Request(original).Reply("甲等", When, Due); finish(first);
             disk = file.Load();
             saved = disk.PlannerTasks.Single(t => t.Id == first.Id);
@@ -220,36 +247,59 @@ namespace LightNote
             input().Clear();
 
             int before = offline.Count;
+            int beforeTasks = store.PlannerTasks.Count;
             const string preview = "校对乙等方案";
             input().Text = preview; click("AI 识别 1");
             offline.Request(preview).Reply("乙等");
-            Wait(() => (string)Find<Button>(content, "AI 识别 1").Content == "AI ✓", "手动预览");
-            click("添加任务 1"); Drain();
-            var reviewed = store.PlannerTasks.Last();
-            check(offline.Count == before + 1 && reviewed.Metric == "乙等" && controller.RecognitionStatus(reviewed) == null,
-                "已完成的手动预览直接用于添加，只发送一次");
+            var field = review();
+            check(field.Text == preview && store.PlannerTasks.Count == beforeTasks && file.Load().PlannerTasks.Count == beforeTasks,
+                "手动 AI 返回直接打开确认页，未确认不写入任务");
+            field.Text = "重新校对乙等方案";
+            var reviewed = confirm();
+            check(offline.Count == before + 1 && reviewed.Metric == "乙等" && controller.RecognitionStatus(reviewed) == null &&
+                reviewed.Text == field.Text && reviewed.OriginalText == preview && file.Load().PlannerTasks.Last().Text == reviewed.Text,
+                "确认只提交编辑后的标题，保留原句，保存后不再调用模型");
             const string pending = "准备丙等材料";
             input().Text = pending; click("AI 识别 1");
             var early = offline.Request(pending);
-            click("添加任务 1"); Drain();
-            var transferred = store.PlannerTasks.Last();
-            bool reused = !early.Token.IsCancellationRequested && controller.RecognitionStatus(transferred) == "正在识别";
-            early.Reply("丙等"); finish(transferred);
-            check(reused && offline.Count == before + 2 && transferred.Metric == "丙等" && input().Text == "",
-                "预览返回前添加，沿用原请求，结果只回填已提交的任务");
+            repeat(); Drain();
+            check(!early.Token.IsCancellationRequested && store.PlannerTasks.Count == beforeTasks + 1 && input().Text == pending,
+                "等待手动识别时重复提交不抢先写入");
+            early.Reply("丙等");
+            var transferred = confirm();
+            check(offline.Count == before + 2 && transferred.Metric == "丙等" && input().Text == "",
+                "预览返回前点击添加只沿用一次请求和一次确认");
 
             const string failure = "明天核实合同";
-            var failed = add(failure);
+            enter(failure);
             offline.Request(failure).Response.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-            finish(failed);
+            check(review().Text == "核实合同" && store.PlannerTasks.Count == beforeTasks + 2,
+                "模型请求失败时显示本地结果供确认，不提交原句");
+            var failed = confirm();
             saved = file.Load().PlannerTasks.Single(t => t.Id == failed.Id);
             check(saved.Text == "核实合同" && saved.OriginalText == failure && saved.DueOn == "2026-01-13" &&
-                controller.RecognitionStatus(failed) == "识别失败，已保留本地结果", "识别失败仍可看到本地结果和已保存的截止日");
+                controller.RecognitionStatus(failed) == null && offline.Count == before + 3, "确认本地结果后保留日期，不重新发起失败的请求");
             const string unclear = "上季度末核验乙等材料";
-            var uncertain = add(unclear);
-            offline.Request(unclear).Reply("乙等", "上季度末", "2025-12-31"); finish(uncertain);
-            check(controller.RecognitionStatus(uncertain) == "请确认日期" && uncertain.DueOn == null && uncertain.Text == unclear,
-                "模型建议不确定的过去日期时保留原句并提示确认");
+            enter(unclear);
+            offline.Request(unclear).Reply("乙等", "上季度末", "2025-12-31");
+            check(review().Text == unclear && store.PlannerTasks.Count == beforeTasks + 3,
+                "模型建议不确定的过去日期时显示原句供确认");
+            var uncertain = confirm();
+            check(uncertain.DueOn == null && uncertain.Text == unclear && offline.Count == before + 4,
+                "确认时未指定新日期，不采用模型的过期建议");
+
+            const string slow = "明天报送样品";
+            enter(slow);
+            var abandoned = offline.Request(slow);
+            click("AI 识别 1");
+            var localOnly = review();
+            localOnly.Text = "手动报送样品";
+            click("确认任务截止日期"); click("清除截止日期");
+            var selected = confirm();
+            abandoned.Reply("样品", "明天", "2026-01-13"); Drain();
+            check(abandoned.Token.IsCancellationRequested && selected.Text == "手动报送样品" &&
+                selected.DueOn == null && selected.OriginalText == slow && controller.RecognitionStatus(selected) == null &&
+                Find<TextBox>(content, "确认任务标题") == null, "跳过等待后直接核对本地结果，迟到的响应不会覆盖确认内容");
 
             // Hold each original request open until the edit has taken effect.
             var edits = new Dictionary<string, Action<PlannerTask>> {
@@ -260,10 +310,15 @@ namespace LightNote
                 { "清除配置", t => { controller.Models.Clear(); controller.ModelsChanged(); } }
             };
             var stale = new Dictionary<string, PlannerTask>();
-            foreach (string key in new[] { "改名", "改期", "完成", "删除", "清除配置" })
+            var keys = new[] { "改名", "改期", "完成", "删除", "清除配置" };
+            string batch = String.Join("\n", keys.Select(k => When + "检查甲等材料" + k));
+            input().RaiseEvent(new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText, batch),
+                false, DataFormats.UnicodeText));
+            click("添加全部草稿任务");
+            foreach (string key in keys)
             {
                 string text = When + "检查甲等材料" + key;
-                var task = stale[key] = add(text);
+                var task = stale[key] = store.PlannerTasks.Single(t => t.Text == text);
                 var request = offline.Request(text);
                 edits[key](task);
                 check(request.Token.IsCancellationRequested && controller.RecognitionStatus(task) == null,
@@ -301,44 +356,75 @@ namespace LightNote
             int oldCount = store.PlannerTasks.Count;
             const string natural = "另开一个名叫春展的项目，明天核对两份清单";
             click("设置项目 1"); click("未分类");
-            input().Text = natural; click("添加任务 1");
+            enter(natural);
             var intent = offline.Request(natural);
-            click("添加任务 1");
+            repeat();
             intent.SuggestProject("春展", "明天核对两份清单");
-            Wait(() => (string)Find<Button>(content, "AI 识别 1").Content == "AI ✓", "操作预览");
-            check(store.PlannerTasks.Count == oldCount && !store.Projects.Any(p => p.Name == "春展") &&
+            check(review().Text == "核对两份清单" && store.PlannerTasks.Count == oldCount && !store.Projects.Any(p => p.Name == "春展") &&
                 input().Text == natural, "AI 操作识别期间重复回车不提交裸指令，候选不提前写入项目");
-            click("添加任务 1"); Drain();
-            var created = store.PlannerTasks.Last();
+            var created = confirm();
             check(created.ProjectId == store.Projects.Single(p => p.Name == "春展").Id &&
                 created.Text == "核对两份清单" && created.OriginalText == natural && created.DueOn == "2026-01-13" &&
                 store.PlannerTasks.Count == oldCount + 1 && controller.RecognitionStatus(created) == null,
                 "手选未分类后确认 AI 候选，正确新建项目、任务并按原文计算日期，不重复调用");
             const string redirected = "另开一个名为平面的项目，明天交样稿";
-            input().Text = redirected; click("添加任务 1");
+            enter(redirected);
             offline.Request(redirected).SuggestProject("平面", "明天交样稿");
-            Wait(() => (string)Find<Button>(content, "AI 识别 1").Content == "AI ✓", "AI 项目改选预览");
-            click("设置项目 1"); click("未分类"); click("添加任务 1"); Drain();
-            var changed = store.PlannerTasks.Last();
+            review();
+            click("确认任务项目"); click("未分类");
+            var changed = confirm();
             check(changed.ProjectId == null && changed.Text == "交样稿" && changed.DueOn == "2026-01-13" &&
                 changed.OriginalText == redirected && !store.Projects.Any(p => p.Name == "平面"),
                 "AI 候选出现后手选未分类，保留日期、正文和来源，不创建多余项目");
             const string later = "另开一个名为夏展的项目，校验两台设备";
-            input().Text = later; click("添加任务 1");
+            enter(later);
             var delayed = offline.Request(later);
             input().Text = "替换了输入内容";
             delayed.SuggestProject("夏展", "校验两台设备"); Drain();
-            check(delayed.Token.IsCancellationRequested && input().Text == "替换了输入内容" &&
+            check(delayed.Token.IsCancellationRequested && input().Text == "替换了输入内容" && Find<TextBox>(content, "确认任务标题") == null &&
                 !store.Projects.Any(p => p.Name == "夏展"), "更改原句会取消 AI 指令，迟到的结果不创建项目");
 
+            const string back = "另开一个名叫秋展的项目，送交新样图";
+            enter(back);
+            offline.Request(back).SuggestProject("秋展", "送交新样图");
+            review().Text = "尚未提交的标题";
+            click("返回修改"); Drain();
+            check(input().Text == back && store.PlannerTasks.Count == oldCount + 2 && !store.Projects.Any(p => p.Name == "秋展") &&
+                Find<TextBox>(content, "确认任务标题") == null, "返回修改保留原输入，未提交的标题和新项目不写入数据");
+
             const string direct = "新建一个制作项目，下季度首个工作日交付一等样品";
-            var directTask = add(direct);
-            var route = store.Projects.Single(p => p.Name == "制作");
+            enter(direct);
             var extraction = offline.Request(When + "交付一等样品");
-            extraction.Reply("一等", When, Due); finish(directTask);
+            extraction.Reply("一等", When, Due);
+            check(review().Text == "交付一等样品" && !store.Projects.Any(p => p.Name == "制作") && store.PlannerTasks.Count == oldCount + 2,
+                "明确的建项目指令只发正文，确认前项目与任务均未落盘");
+            var directTask = confirm();
+            var route = store.Projects.Single(p => p.Name == "制作");
             check(directTask.ProjectId == route.Id && directTask.Text == "交付一等样品" && directTask.DueOn == Due &&
                 directTask.OriginalText == direct && file.Load().PlannerTasks.Last().OriginalText == direct,
-                "明确的建项目指令先落盘，只发任务正文补充日期，完整来源仍可读");
+                "确认后再把项目、任务和日期一并保存，完整来源仍可读");
+            const string taskBody = "尽量年底前交付优等样品（试样K7）";
+            const string taskRequest = "新建一个布展任务，" + taskBody;
+            before = offline.Count;
+            var exhibit = controller.Tasks.CreateProject("布展", 1);
+            input().Text = taskRequest; click("AI 识别 1");
+            offline.Request(taskBody).Reply("优等", "年底前", "2025-12-31");
+            check(review().Text == "交付优等样品" && store.Projects.Count(p => p.Name == "布展") == 1 &&
+                store.PlannerTasks.Count == oldCount + 3, "确认标题不含任务引导语、时间和独立节点，预览不会重复建项目");
+            var shown = confirm();
+            check(offline.Count == before + 1 && shown.ProjectId == exhibit.Id && shown.OriginalText == taskRequest &&
+                shown.Text == "交付优等样品" && shown.DueOn == "2026-12-31" && shown.Metric == "优等" &&
+                MemoTag.Read(shown).Select(t => t.Text).SequenceEqual(new[] { "年底", "试样K7" }),
+                "手动 AI 只接收正文，错误年份不会覆盖本地日期，标题、节点和指标各自保留");
+            const string automatic = "新建一个布展任务，" + When + "复核特等样品";
+            enter(automatic);
+            offline.Request(When + "复核特等样品").Reply("特等", When, Due);
+            var reusedProject = confirm();
+            var restored = file.Load();
+            var final = restored.PlannerTasks.Single(t => t.Id == reusedProject.Id);
+            check(offline.Count == before + 2 && restored.Projects.Count(p => p.Name == "布展") == 1 &&
+                final.ProjectId == exhibit.Id && final.Text == "复核特等样品" && final.OriginalText == automatic &&
+                final.DueOn == Due && final.Metric == "特等", "自动识别后只确认一次，重读仍保留正确项目、日期、标题和原句");
         }
     }
 }

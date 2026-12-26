@@ -74,33 +74,35 @@ namespace LightNote
                     task.Stages.Select(s => s.DueOn).SequenceEqual(new[] { "2026-12-27","2027-01-03","2027-01-10" }) &&
                     board.EarliestLabel == "最早 12.27" && board.PendingCount == 1 && note.Drafts.Single().Text == "" &&
                     file.Load().PlannerTasks.Single().Stages.Count == 3, "计划只算一条待办，按第一阶段定位，三个阶段与总任务一次保存");
-                var parent = Named<CheckBox>(view, "完成：写完活动方案");
+                var toggle = button("收起阶段：写完活动方案");
                 var stage = Named<CheckBox>(view, "完成阶段：完成构思");
                 var stageDate = rect(button("修改阶段日期：完成构思"));
                 var totalDate = rect(button("总截止日 2027-01-10 · 编辑阶段：写完活动方案"));
-                var aligned = stageDate.Right <= rect(stage).Left && totalDate.Right <= rect(parent).Left &&
-                    Math.Abs(rect(stage).Left - rect(parent).Left) < 1 && bounds.Contains(rect(parent));
-                check(aligned, "主任务和阶段的完成框均在日期右侧，同列对齐" +
-                    (aligned ? "" : String.Format(" parent={0} date={1} stage={2} date={3}",
-                        rect(parent), totalDate, rect(stage), stageDate)));
-                tick("完成：写完活动方案"); click("继续执行");
-                check(!task.Done && task.NextStage.Text == "完成构思" && !parent.IsChecked.Value, "误触总任务可取消，不丢失阶段");
+                check(stageDate.Right <= rect(stage).Left && totalDate.Right <= rect(toggle).Left &&
+                    Math.Abs(rect(stage).Left - rect(toggle).Left) < 1 && Math.Abs(totalDate.Right - stageDate.Right) < 1 &&
+                    bounds.Contains(rect(toggle)), "阶段的完成框与总任务的折叠按钮同列，两级日期右对齐");
+                Func<int> countSteps = () => Visible<CheckBox>(view).Count(c => AutomationProperties.GetAutomationId(c) == "StageCompletion");
+                check(countSteps() == 3 && !Visible<CheckBox>(view).Any(c => AutomationProperties.GetAutomationId(c) == "TaskCompletion"),
+                    "新建计划默认展示全部阶段，不显示总任务完成框");
+                click("收起阶段：写完活动方案");
+                check(countSteps() == 0 && Visible<TextBlock>(view).Any(t => t.Text == "0/3"), "收起后仍能看到阶段进度");
+                click("展开阶段：写完活动方案");
                 tick("完成阶段：完成构思");
                 check(board.EarliestLabel == "最早 1.3" && task.NextStage.Text == "完成初稿" && !task.Done, "勾选当前阶段即切换到初稿并更新待办日期");
-                click("展开阶段：写完活动方案");
-                check(Visible<CheckBox>(view).Count(c => AutomationProperties.GetAutomationId(c) == "StageCompletion") == 3,
-                    "展开阶段可查看全部进度");
+                check(countSteps() == 3 && Visible<TextBlock>(view).Any(t => t.Text == "1/3"), "切换阶段后继续展开并更新进度");
                 click("修改阶段日期：完成初稿"); click("关闭日期选择");
                 field("阶段名称 2").Text = "不保存的修改"; click("关闭分阶段任务"); click("放弃计划更改");
                 check(task.Stages[1].Text == "完成初稿" && task.Stages[0].Done, "编辑阶段后放弃修改，原内容和完成状态保持不变");
                 tick("完成阶段：完成初稿"); tick("完成阶段：定稿");
-                check(task.NextStage == null && !task.Done && board.EarliestLabel == "最早 1.10", "所有阶段勾完仍保留总任务截止日");
-                check(Visible<TextBlock>(view).Any(t => t.Text == "请勾选总任务") &&
-                    controller.Tasks.CompletionMessageFor(note.Id).Contains("请勾选总任务"),
-                    "最后一个阶段完成时，列表和可撤销提示均说明总任务仍需确认");
-                tick("完成：写完活动方案");
-                check(task.Done && board.PendingCount == 0 && controller.Tasks.UndoCompletion() && !task.Done && task.NextStage == null,
-                    "最后独立确认总任务，撤销总任务完成保留阶段进度");
+                check(task.NextStage == null && task.Done && board.PendingCount == 0 &&
+                    controller.Tasks.CompletionMessageFor(note.Id).Contains("已完成全部阶段"), "勾选最后阶段自动完成计划");
+                click("撤销上次完成或删除");
+                check(!task.Done && task.NextStage.Text == "定稿" &&
+                    task.Stages.Count(s => s.Done) == 2 && board.PendingCount == 1, "撤销仅恢复最后一次勾选及总任务状态");
+                tick("完成阶段：定稿");
+                board.Reveal(task); layout(); tick("取消完成阶段：完成构思");
+                check(!task.Done && !task.Stages[0].Done && task.Stages[2].Done && board.EarliestLabel == "最早 12.27",
+                    "已完成中取消任一阶段后，恢复对应日期和进度");
                 click("分阶段任务");
                 var data = new DataObject(DataFormats.UnicodeText, "1.10号前上交材料\r\n这周日之前整理清单\n下周日之前复核内容");
                 field("总任务").RaiseEvent(new DataObjectPastingEventArgs(data, false, DataFormats.UnicodeText)); layout();
@@ -169,6 +171,11 @@ namespace LightNote
                     "手动改期覆盖自动识别日期，原任务、名称和已完成的样件阶段保持不变");
                 check(reloaded.OriginalText == review && reloaded.NextStage.OriginalText == docs,
                     "去掉日期前缀后仍能查阅总任务和阶段的原始输入");
+                window.EditPlan(plan); layout(); click("移除阶段 2"); click("保存分阶段任务");
+                check(plan.Done && plan.Stages.Count == 1 && board.PendingCount == 0 &&
+                    Visible<TextBlock>(view).Any(t => t.Text.StartsWith("全部阶段已完成")) &&
+                    !Visible<TextBlock>(view).Any(t => t.Text.Contains("周一显示")),
+                    "移除唯一未完成阶段后，编辑页确认计划已完成，不会提示周一重复");
                 var old = controller.Tasks.SavePlan(null, review, new DateTime(2027, 6, 15), prototype,
                     new System.Collections.Generic.List<PlanStage> { new PlanStage { Text = docs, DueOn = "2027-03-31" } }, day, note.Id);
                 window.EditPlan(old); layout();

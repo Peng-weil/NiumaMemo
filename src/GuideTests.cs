@@ -105,6 +105,7 @@ namespace LightNote
                     host.OpenMenu(); click("使用指引"); click("下一步"); click("跳过指引");
                     check(input.Text == "明天提交周报" && popup() == null && !store.PlannerTasks.Any(), "中途跳过不填入或提交已有草稿");
                     input.Text = "下月中旬交终稿"; click("添加任务 1");
+                    TaskReviewTests.ConfirmIfOpen(view);
                     var task = store.PlannerTasks.Single();
                     check(task.Text == "交终稿" && task.DueDate == new DateTime(DateTime.Today.Year, DateTime.Today.Month, 15).AddMonths(1) &&
                         WorkDates.Group(task, DateTime.Today) == WorkGroup.Later && popup() == null,

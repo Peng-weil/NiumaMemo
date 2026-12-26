@@ -205,7 +205,7 @@ namespace LightNote
                 row.Plate.TranslatePoint(new Point(), scroll).Y >= -1 &&
                 row.Plate.TranslatePoint(new Point(), scroll).Y + row.Plate.ActualHeight <= scroll.ActualHeight + 1) ?? rows[0];
             steps.Add(new FeatureGuide.Step("添加任务",
-                rows.Count == 1 ? "写下任务，按回车添加。也可以说\n「新建一个设计项目，明天交初稿」。" :
+                rows.Count == 1 ? "写下任务，回车后核对识别结果。试试\n「新建一个设计项目，明天交初稿」。" :
                 "点右侧的加号添加这一条。\n按 Ctrl + Enter 可一次添加所有草稿。", r.Plate));
             string how = r.Draft.Repeat != null ? "点重复方式可改为每天或工作日。\n取消重复后，可以选择截止日期。" :
                 r.Draft.DueOn != null ? "点项目名称分类，点日期修改截止日期。\n清除日期后，可以设为重复任务。" :
@@ -240,7 +240,7 @@ namespace LightNote
             {
                 composer.AppendGuideSteps(steps);
                 steps.Add(new FeatureGuide.Step("分阶段任务",
-                    "点左下角，给整个任务设一个总截止日。\n再为每个阶段安排日期，逐项勾选完成。", quickAction));
+                    "点左下角，给整个任务设一个总截止日。\n逐项勾选阶段，全部勾完后任务自动完成。", quickAction));
                 steps.Add(new FeatureGuide.Step("写笔记",
                     "点左上角的「笔记」记录想法或会议内容。\n笔记自动保存在这张便签里。", tabs["note"]));
             }

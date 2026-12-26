@@ -141,10 +141,18 @@ namespace LightNote
                 (stage.Done ? "（完成于 " + stage.CompletedOn + "）" : "");
         }
 
-        static HashSet<string> Days(PlannerTask task)
+        // A final stage tick is already merged by MergeRow. Merging its derived
+        // date again can prompt twice or close a plan despite a new pending step.
+        // An independently recorded completion from older versions stays intact.
+        static string IndependentCompletion(PlannerTask task)
+        {
+            return task.Done && task.CompletedOn != task.StageCompletionDate ? task.CompletedOn : null;
+        }
+
+        static HashSet<string> Days(PlannerTask task, string completion)
         {
             var result = new HashSet<string>(task.CompletedDays ?? new List<string>());
-            if (task.Done && task.CompletedOn != null) result.Add(task.CompletedOn);
+            if (completion != null) result.Add(completion);
             return result;
         }
 
@@ -153,26 +161,28 @@ namespace LightNote
         {
             // A change in recurrence may move the same tick between CompletedOn
             // and CompletedDays. Merge the underlying dates before storing them.
-            var before = Days(basis);
-            var left = Days(a);
-            var right = Days(b);
+            string original = IndependentCompletion(basis), first = IndependentCompletion(a), second = IndependentCompletion(b);
+            var before = Days(basis, original);
+            var left = Days(a, first);
+            var right = Days(b, second);
             var days = new HashSet<string>(left);
             days.UnionWith(right);
             days.RemoveWhere(d => before.Contains(d) && (!left.Contains(d) || !right.Contains(d)));
             string active = null;
             if (result.Repeat == null)
             {
-                active = Field("任务完成日", basis.CompletedOn, a.CompletedOn, b.CompletedOn, choose, "未完成");
-                if (a.CompletedOn != b.CompletedOn && a.CompletedOn != basis.CompletedOn && b.CompletedOn != basis.CompletedOn)
+                active = Field("任务完成日", original, first, second, choose, "未完成");
+                if (first != second && first != original && second != original)
                 {
                     // Two different one-off completions are alternatives, not two checks.
-                    days.Remove(active == a.CompletedOn ? b.CompletedOn : a.CompletedOn);
+                    days.Remove(active == first ? second : first);
                 }
                 if (active == null && basis.Repeat != null) active = result.ScheduleFrom;
                 if (active == null || !days.Remove(active)) active = null;
             }
             result.Done = active != null;
             result.CompletedOn = active;
+            if (!result.Done) result.RefreshStageCompletion();
             result.CompletedDays = days.Count == 0 ? null : days.OrderBy(d => d, StringComparer.Ordinal).ToList();
         }
 

@@ -11,9 +11,9 @@ $dist = Join-Path $PSScriptRoot '..\dist'
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\NiumaMemo'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) '牛马备忘录.lnk'
 if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $link)) { throw 'Not a fresh runner.' }
-$msi = (Resolve-Path -LiteralPath (Join-Path $dist 'NiumaMemo-v1.1-Setup.msi')).Path
+$msi = (Resolve-Path -LiteralPath (Join-Path $dist 'NiumaMemo-v1.2-Setup.msi')).Path
 $installer = New-Object -ComObject WindowsInstaller.Installer
-$newId = '{D642A9D3-2307-40A0-8E6B-5DC472FF0AA2}'
+$newId = '{76DDFC6D-6CF5-4391-ABDE-FCFE7CF3CE34}'
 function Invoke-MsiCheck([string]$mode, [string]$package = $msi) {
     $log = Join-Path $env:RUNNER_TEMP "msi-$mode-$([IO.Path]::GetFileName($package)).log"
     $argsList = "/$mode `"$package`" /qn /norestart /L*v `"$log`""
@@ -24,11 +24,11 @@ function Invoke-MsiCheck([string]$mode, [string]$package = $msi) {
     }
 }
 $reference = Join-Path $env:RUNNER_TEMP 'NiumaPortable'
-Expand-Archive -LiteralPath (Join-Path $dist 'NiumaMemo-v1.1-Portable.zip') -DestinationPath $reference
+Expand-Archive -LiteralPath (Join-Path $dist 'NiumaMemo-v1.2-Portable.zip') -DestinationPath $reference
 $names = @('LightNote.exe','LightNote.exe.config','LICENSE.txt')
 function Assert-InstalledFiles {
-    if ($installer.ProductState($newId) -ne 5 -or $installer.ProductInfo($newId, 'VersionString') -ne '1.1.0') {
-        throw 'Windows Installer did not register v1.1.'
+    if ($installer.ProductState($newId) -ne 5 -or $installer.ProductInfo($newId, 'VersionString') -ne '1.2.0') {
+        throw 'Windows Installer did not register v1.2.'
     }
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut.' }
     # Read the installed link with the Unicode shell API. Resolve any 8.3 path
@@ -102,6 +102,11 @@ if ($UpgradeFromV1) {
             ProductId = '{90BF5C2E-D32B-4288-A65C-ED62918626C9}'
             Sha256 = '9a216d85eb05034ee4d1ebaeab25ef9bf1345bc60c7ec18c53165defc2466903'
         }
+        @{
+            Tag = 'v1.1'
+            ProductId = '{D642A9D3-2307-40A0-8E6B-5DC472FF0AA2}'
+            Sha256 = '38c1928a867535b095455434ff67b6e12102bd84d74c23c9537685d1cd199884'
+        }
     )
     foreach ($release in $releases) {
         $tag = $release.Tag
@@ -124,6 +129,6 @@ if ($UpgradeFromV1) {
             Assert-DataRetained
         } finally { Invoke-MsiCheck 'x' }
         Assert-Uninstalled
-        Write-Host "Upgrade verified: $tag replaced by v1.1, files match ZIP, data unchanged after upgrade and uninstall."
+        Write-Host "Upgrade verified: $tag replaced by v1.2, files match ZIP, data unchanged after upgrade and uninstall."
     }
 }

@@ -93,25 +93,29 @@ namespace LightNote
             var p = Palette.Get(owner.Note.Theme);
             row.Add.ToolTip = d.Repeat == null && configured && controller.AutomaticRecognition && !d.SkipRecognition && d.Tags == null &&
                 !d.PreviewAttempted && d.Text.Length <= 3000 ?
-                (rows.Count == 1 ? "添加后自动识别 · Enter" : "只添加这一条并自动识别") :
+                (rows.Count == 1 ? "识别后确认添加 · Enter" : "只添加这一条并自动识别") :
                 (rows.Count == 1 ? "添加任务 · Enter" : "只添加这一条");
             row.Analyze.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
             row.Analyze.IsEnabled = configured && d.Repeat == null && !String.IsNullOrWhiteSpace(d.Text) && d.Text.Length <= 3000;
-            row.Analyze.Content = row.Pending != null ? "取消" : row.Model != null ? "AI ✓" : "AI";
+            bool waiting = rows.Count == 1 && row.Pending != null;
+            row.Add.IsEnabled = !waiting && !String.IsNullOrWhiteSpace(d.Text);
+            row.Analyze.Content = waiting ? "跳过" : row.Pending != null ? "取消" : row.Model != null ? "AI ✓" : "AI";
             row.Analyze.FontWeight = FontWeights.SemiBold;
             row.Analyze.Foreground = Ui.Brush(p.Accent);
             row.Analyze.Background = Ui.Brush(row.Pending != null || row.Model != null ? "#30828282" : "#16828282");
             ToolTipService.SetShowOnDisabled(row.Analyze, true);
-            row.Analyze.ToolTip = !configured ? null : row.Pending != null ? "正在识别，点击取消" :
+            row.Analyze.ToolTip = !configured ? null : waiting ? "停止等待 AI，直接核对本地结果" :
+                row.Pending != null ? "正在识别，点击取消" :
                 row.Model != null ? "已识别，点击改用本地结果，添加时不再发送" :
                 d.Repeat != null ? "重复任务使用手动设置" : String.IsNullOrWhiteSpace(d.Text) ?
-                (controller.AutomaticRecognition ? "添加后自动识别，也可以先点 AI 预览" : "输入后点击 AI 预览") :
+                (controller.AutomaticRecognition ? "回车自动识别，核对后添加" : "输入后点击 AI 识别") :
                 d.Text.Length > 3000 ? "AI 一次最多识别 3000 字" :
                 (controller.AutomaticRecognition && !d.PreviewAttempted && !d.SkipRecognition && d.Tags == null ?
-                    "添加后自动识别，点击可提前预览" : "点击识别本条任务") +
+                    "点击或回车识别，核对后添加" : "点击识别本条任务") +
                     " · 仅发送本条和日期给" + ModelClient.Providers[controller.Models.Provider];
             string action = flow.Error ?? flow.Caption;
-            if (action == null && !d.SkipRecognition && InputWorkflow.MayNeedModel(d.Text) &&
+            if (waiting) action = "AI 正在识别…";
+            else if (action == null && flow.Intent == null && !d.SkipRecognition && InputWorkflow.MayNeedModel(d.Text) &&
                 (row.Pending != null || (controller.AutomaticRecognition && !d.PreviewAttempted && d.Repeat == null)))
                 action = row.Pending != null ? "AI 正在识别操作…" : "回车让 AI 识别操作";
             row.ActionHint.Text = action ?? "";
@@ -189,6 +193,15 @@ namespace LightNote
         }
         async void Analyze(DraftRow row, bool commandRequest = false)
         {
+            if (rows.Count == 1 && row.Pending != null)
+            {
+                Cancel(row);
+                RefreshInsight(row);
+                var fallback = Workflow(row);
+                if (fallback.AddsTask) Review(row, fallback, Snapshot(row, ReferenceDay, fallback), null);
+                else row.Input.Focus();
+                return;
+            }
             if (row.Pending != null || row.Model != null)
             {
                 Cancel(row); row.Model = null; RefreshInsight(row); row.Input.Focus(); return;
@@ -209,12 +222,21 @@ namespace LightNote
                     if (request != row.Pending || row.Draft.Text != text || day != ReferenceDay) return;
                     TaskInsight prior = row.Preview;
                     row.Model = result; row.Draft.SkipRecognition = false;
+                    if (rows.Count == 1)
+                    {
+                        var current = Workflow(row);
+                        if (current.AddsTask)
+                        {
+                            Review(row, current, Snapshot(row, day, current), null);
+                            return;
+                        }
+                    }
                     if (result != null && result.Command != null)
                     {
                         var action = Workflow(row);
                         owner.Notice(action.Error ?? (action.Caption == null ? "保留当前输入" : "请核对操作，再按回车确认"));
                     }
-                    else if (result == null || (!result.NeedsDate && !(result.SemanticNodes && prior != null && prior.ProjectEvent) &&
+                    else if (result == null || (result.RequestPrefix == null && !result.NeedsDate && !(result.SemanticNodes && prior != null && prior.ProjectEvent) &&
                         MemoTag.Recognized(result).Count == 0 && result.Metric == null && result.DueOn == null))
                     { row.Model = null; owner.Notice(commandRequest ? "没有识别到操作，再按回车可作为普通任务添加" : "未找到更多日期或节点，保留当前输入"); }
                     else
@@ -233,8 +255,13 @@ namespace LightNote
                 catch (OperationCanceledException) { }
                 catch (Exception e)
                 {
-                    if (!request.Transferred && request == row.Pending)
-                        owner.Notice(e is InvalidOperationException || e is ArgumentException ? e.Message : "识别失败，保留当前输入");
+                    if (!request.Transferred && request == row.Pending && row.Draft.Text == text && day == ReferenceDay)
+                    {
+                        var current = Workflow(row);
+                        if (rows.Count == 1 && current.AddsTask && !owner.OverlayOpen)
+                            Review(row, current, Snapshot(row, day, current), "AI 识别失败，请核对本地结果");
+                        else owner.Notice(e is InvalidOperationException || e is ArgumentException ? e.Message : "识别失败，保留当前输入");
+                    }
                 }
                 finally
                 {

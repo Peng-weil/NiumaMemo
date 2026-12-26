@@ -12,6 +12,7 @@ namespace LightNote
             public PlannerTask Task;
             public PlanStage Stage;
             public string PreviousStageCompletion;
+            public string PreviousPlanCompletion;
             public DateTime Day;
             public int RemovedIndex;
             public int Revision;
@@ -26,11 +27,12 @@ namespace LightNote
             UndoStep step;
             return undoByNote.TryGetValue(noteId ?? "", out step) ? step : null;
         }
-        internal bool CanUndoFor(string noteId)
+        internal PlannerTask UndoTargetFor(string noteId)
         {
             var step = StepFor(noteId);
-            return step != null && step.Task != null;
+            return step == null ? null : step.Task;
         }
+        internal bool CanUndoFor(string noteId) { return UndoTargetFor(noteId) != null; }
         internal int UndoRevisionFor(string noteId)
         {
             var step = StepFor(noteId);
@@ -47,8 +49,8 @@ namespace LightNote
         {
             var step = StepFor(noteId);
             if (step == null || step.Task == null) return "";
-            if (step.Stage != null && step.Stage.Done && !step.Task.Done && step.Task.NextStage == null)
-                return "阶段已完成，请勾选总任务";
+            if (step.Stage != null && step.Stage.Done && step.Task.Done)
+                return "已完成全部阶段 · " + step.Task.Text;
             if (step.Stage != null) return (step.Stage.Done ? "已完成阶段：" : "已重开阶段：") + step.Stage.Text;
             return (step.RemovedIndex < 0 ? "已完成：" : "已删除：") + step.Task.Text;
         }
@@ -58,6 +60,7 @@ namespace LightNote
             undoByNote[lastUndoNote] = new UndoStep {
                 Task = task, RemovedIndex = index, Stage = stage, Day = day.Date,
                 PreviousStageCompletion = stage == null ? null : stage.CompletedOn,
+                PreviousPlanCompletion = task.CompletedOn,
                 Revision = UndoRevisionFor(lastUndoNote) + 1
             };
             UndoRevision++;
@@ -199,7 +202,8 @@ namespace LightNote
             {
                 if (!store.PlannerTasks.Contains(existing) || (existing.NoteId ?? "") != (noteId ?? ""))
                     throw new ArgumentException("当前便签中找不到这条任务。");
-                if (existing.Done) throw new ArgumentException("请先取消总任务的完成状态。");
+                if (existing.Done) throw new ArgumentException(existing.HasStages && !existing.ClosedEarly ?
+                    "请先取消一个阶段的完成状态。" : "请先重新打开任务。");
                 if (existing.Repeat != null) throw new ArgumentException("请先取消任务的重复安排。");
             }
             if (String.IsNullOrWhiteSpace(title)) throw new ArgumentException("请填写总任务名称。");
@@ -244,6 +248,7 @@ namespace LightNote
             MemoTag.Reschedule(task, previousDue, calendarLabel);
             task.MonthOnly = task.Tentative = false;
             task.Stages = prepared;
+            task.RefreshStageCompletion();
             if (!String.IsNullOrEmpty(sourceTitle) && task.Text != sourceTitle && String.IsNullOrEmpty(task.OriginalText))
                 task.OriginalText = sourceTitle;
             if (existing == null)
@@ -259,10 +264,17 @@ namespace LightNote
         public void SetStageDone(PlannerTask task, PlanStage stage, bool done, DateTime day)
         {
             if (task == null || stage == null || !store.PlannerTasks.Contains(task) || !task.HasStages ||
-                !task.Stages.Contains(stage) || stage.Done == done || !Planner.IsPending(task, day)) return;
+                !task.Stages.Contains(stage) || stage.Done == done) return;
+            if (task.Done)
+            {
+                if (done || task.ClosedEarly || day.Date < task.ScheduleStart ||
+                    (task.CompletedDays != null && task.CompletedDays.Contains(Planner.DateKey(day)))) return;
+            }
+            else if (!Planner.IsPending(task, day)) return;
             BeforeEdit(task);
             SetUndo(task, stage: stage);
             stage.CompletedOn = done ? Planner.DateKey(day) : null;
+            task.RefreshStageCompletion();
             Notify();
         }
         static void CopyInsight(PlannerTask task, TaskDraft draft)
@@ -381,10 +393,9 @@ namespace LightNote
         }
         public void Complete(PlannerTask task, bool done, DateTime day)
         {
-            if (!store.PlannerTasks.Contains(task) || Planner.DoneOn(task, day) == done) return;
+            if (!store.PlannerTasks.Contains(task) || !Planner.CanToggleCompletion(task, done, day)) return;
             if (done)
             {
-                if (!Planner.IsPending(task, day)) return;
                 SetUndo(task, day: day);
             }
             else
@@ -413,6 +424,8 @@ namespace LightNote
                 if (!store.PlannerTasks.Contains(task) || !task.HasStages || !task.Stages.Contains(step.Stage))
                 { ClearUndo(noteId); Notify(); return false; }
                 step.Stage.CompletedOn = step.PreviousStageCompletion;
+                task.CompletedOn = step.PreviousPlanCompletion;
+                task.Done = task.CompletedOn != null;
             }
             else if (step.RemovedIndex >= 0)
             {

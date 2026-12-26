@@ -99,6 +99,7 @@ namespace LightNote
             TaskRowView row;
             if (firstDue == null || !rows.TryGetValue(firstDue.Id, out row) || row.Group == WorkGroup.Finished) return;
             containers[row.Task.Id].SetOpen(true);
+            if (row.Task.NextStage != null) row.MatchAnchor(row.Task.NextStage.Id);
             if (located != null && located != row) located.ShowLocation(false);
             located = row;
             row.ShowLocation(true);
@@ -159,7 +160,7 @@ namespace LightNote
             mark = new Border { Margin = new Thickness(0, 0, 0, 1), Opacity = 0.29 };
             emptyState.Children.Add(mark); emptyState.Children.Add(empty); Children.Add(emptyState);
             sections.Add(WorkGroup.Daily, new Section("今日待办", "未设置截止日期的任务会自动顺延，重复任务按日勾选", false));
-            sections.Add(WorkGroup.Soon, new Section("近期截止", "任务或当前阶段已逾期，或在 7 天内截止", false));
+            sections.Add(WorkGroup.Soon, new Section("近期截止", "已逾期、7 天内截止，或只指定了本月的任务及阶段", false));
             sections.Add(WorkGroup.Later, new Section("长期任务", "任务或当前阶段在 7 天以后截止，到期前自动移入近期", false));
             sections.Add(WorkGroup.Finished, new Section("已完成", "这一天完成的任务", true));
             content.Children.Add(projectList);
@@ -225,7 +226,11 @@ namespace LightNote
         {
             var ordered = ProjectOrder.Ordered(owner.Note, controller.Store);
             var valid = new HashSet<string>(ordered.Select(project => project.Id));
-            var lookup = groups[WorkGroup.Daily].Concat(groups[WorkGroup.Soon]).Concat(groups[WorkGroup.Later])
+            // Project sections have no horizon boundary. In particular, a month-only
+            // task in Soon should not jump ahead of an earlier, precise date in Later.
+            var dated = groups[WorkGroup.Soon].Concat(groups[WorkGroup.Later]);
+            var sorted = owner.Note.ManualDeadlineOrder ? dated.OrderBy(t => t.Order) : WorkDates.ByDeadline(dated);
+            var lookup = groups[WorkGroup.Daily].Concat(sorted)
                 .ToLookup(t => valid.Contains(t.ProjectId) ? t.ProjectId : Project.Unclassified);
             ordered.Add(null); // unassigned tasks always follow named projects
             int index = 0;
@@ -308,6 +313,13 @@ namespace LightNote
                 if (anchor.IsVisible) anchor.BringIntoView();
             }));
         }
+        bool CanReorder(TaskRowView row, TaskRowView other)
+        {
+            return row != other && row.Parent != null && row.Parent == other.Parent &&
+                row.Group != WorkGroup.Finished && other.Group != WorkGroup.Finished &&
+                (row.Group == other.Group || (grouped && row.Group != WorkGroup.Daily && other.Group != WorkGroup.Daily));
+        }
+
         internal void Step(TaskRowView row, int direction)
         {
             var siblings = containers[row.Task.Id].Body.Children;
@@ -315,7 +327,7 @@ namespace LightNote
             if (to >= 0 && to < siblings.Count)
             {
                 var next = (TaskRowView)siblings[to];
-                if (next.Group != row.Group) return;
+                if (!CanReorder(row, next)) return;
                 controller.Tasks.Move(row.Task.Id, next.Task.Id, direction > 0, displayedDay); Reveal(row.Task);
             }
         }
@@ -335,7 +347,7 @@ namespace LightNote
             {
                 double dy = y - item.TranslatePoint(new Point(), panel).Y;
                 if (dy > item.ActualHeight && item != panel.Children[panel.Children.Count - 1]) continue;
-                if (item != row && item.Group == row.Group) { target = item; after = dy > item.ActualHeight / 2; target.Highlight(after); }
+                if (CanReorder(row, item)) { target = item; after = dy > item.ActualHeight / 2; target.Highlight(after); }
                 break;
             }
         }
@@ -343,7 +355,13 @@ namespace LightNote
         internal void DropRow(TaskRowView row)
         {
             TaskRowView to = target; CancelDrag();
-            if (to != null && to.Parent == row.Parent && to.Group == row.Group)
+            if (to == null || !CanReorder(row, to)) return;
+            // Dropping back into the same visible gap must not move hidden tasks
+            // or change the whole note to manual deadline order.
+            var siblings = ((Panel)row.Parent).Children;
+            int slot = siblings.IndexOf(to) + (after ? 1 : 0);
+            int current = siblings.IndexOf(row);
+            if (slot != current && slot != current + 1)
                 controller.Tasks.Move(row.Task.Id, to.Task.Id, after, displayedDay);
         }
     }
@@ -358,8 +376,7 @@ namespace LightNote
         readonly CheckBox check;
         readonly TextBlock ordinal, label;
         readonly Button tagButton;
-        readonly ColumnDefinition actions;
-        readonly Button detailDate;
+        IInputElement TaskAnchor { get { return check.Visibility == Visibility.Visible ? (IInputElement)check : stageToggle; } }
         readonly TextBox edit;
         readonly Button date, projectButton;
         readonly Grid handle;
@@ -376,17 +393,15 @@ namespace LightNote
             Grid row = new Grid();
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 25 });
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
-            actions = new ColumnDefinition { Width = new GridLength(DateWidth) };
-            row.ColumnDefinitions.Add(actions);
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DateWidth) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(CheckWidth) });
             location = new Border { CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(3, 1, 1, 1),
                 IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             AutomationProperties.SetAutomationId(location, "EarliestDeadlineHighlight");
-            Grid.SetRowSpan(location, 3); Grid.SetColumnSpan(location, 5); row.Children.Add(location);
+            Grid.SetRowSpan(location, 2); Grid.SetColumnSpan(location, 5); row.Children.Add(location);
             handle = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeNS, ToolTip = "拖动排序" };
             AutomationProperties.SetAutomationId(handle, "TaskRowHandle");
             handle.MouseEnter += delegate { Hover(); };
@@ -417,19 +432,13 @@ namespace LightNote
 
             check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = CheckInset };
             AutomationProperties.SetAutomationId(check, "TaskCompletion");
-            check.Checked += delegate
+            check.Checked += delegate { if (!updating && !Task.HasStages) controller.Tasks.Complete(Task, true, day); };
+            check.Unchecked += delegate
             {
                 if (updating) return;
-                if (Task.HasStages && Group != WorkGroup.Finished && Task.NextStage != null)
-                {
-                    // Stay unchecked if the user dismisses the confirmation.
-                    updating = true; check.IsChecked = false; updating = false;
-                    owner.ConfirmPlanDone(Task, day, check);
-                    return;
-                }
-                controller.Tasks.Complete(Task, true, day);
+                controller.Tasks.Complete(Task, false, day);
+                board.Reveal(Task);
             };
-            check.Unchecked += delegate { if (!updating) controller.Tasks.Complete(Task, false, day); };
             const double textInset = 4;
             Grid textArea = new Grid { Margin = new Thickness(textInset, 2, 3, 2), Background = Brushes.Transparent };
             label = Ui.Text(task.Text, 15, "#344735"); label.TextWrapping = TextWrapping.Wrap; label.Cursor = Cursors.IBeam;
@@ -448,7 +457,11 @@ namespace LightNote
                 else if (e.Key == Key.Escape) { EndEdit(); owner.FocusComposer(); e.Handled = true; }
             };
             edit.LostKeyboardFocus += delegate { if (editing) Commit(); };
-            Grid.SetColumn(textArea, 2); row.Children.Add(textArea);
+            var body = new DockPanel();
+            Grid.SetColumn(body, 2); row.Children.Add(body);
+            BuildStages(row, body);
+            var title = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            title.Children.Add(textArea); body.Children.Add(title);
 
             projectButton = Ui.Button("", "设置项目", delegate { owner.AssignProject(Task, projectButton); });
             projectButton.MinHeight = 22; projectButton.Padding = new Thickness(0);
@@ -456,26 +469,17 @@ namespace LightNote
             projectButton.HorizontalContentAlignment = HorizontalAlignment.Center;
             Grid.SetColumn(projectButton, 1); row.Children.Add(projectButton);
             date = Ui.Button("", "设置截止日期", PickSchedule);
-            date.MinHeight = 21; date.VerticalAlignment = VerticalAlignment.Center; date.FontSize = 11.5;
-            date.HorizontalAlignment = HorizontalAlignment.Right; date.Margin = new Thickness(0, 0, 1, 0);
-            date.Padding = new Thickness(4, 1, 4, 1);
+            AutomationProperties.SetAutomationId(date, "TaskDate");
             Grid.SetColumn(date, 3); row.Children.Add(date);
-            tagButton = TagViews.Create("编辑标签", delegate { owner.EditTags(Task, check); });
-            SizeChanged += delegate(object sender, SizeChangedEventArgs e)
-            {
-                if (e.WidthChanged) tagButton.MaxWidth = Math.Max(134, Math.Min(320, e.NewSize.Width * 0.45));
-            };
-            Grid.SetColumn(tagButton, 3); row.Children.Add(tagButton);
-            detailDate = Ui.Button("", "修改截止日期", PickSchedule);
-            AutomationProperties.SetAutomationId(detailDate, "TaskDateDetail");
-            detailDate.FontSize = 11.5; detailDate.MinHeight = 20;
-            detailDate.HorizontalAlignment = detailDate.HorizontalContentAlignment = HorizontalAlignment.Left;
-            detailDate.BorderThickness = new Thickness(0); detailDate.Padding = new Thickness(0, 0, 4, 0);
-            detailDate.Margin = new Thickness(textInset, -2, 0, 3);
-            Grid.SetRow(detailDate, 1); Grid.SetColumn(detailDate, 2); Grid.SetColumnSpan(detailDate, 2); row.Children.Add(detailDate);
+            tagButton = TagViews.Create("编辑标签", delegate { owner.EditTags(Task, tagButton); });
+            tagButton.HorizontalAlignment = HorizontalAlignment.Left;
+            tagButton.MaxWidth = Double.PositiveInfinity;
+            tagButton.MinHeight = 18;
+            tagButton.Margin = new Thickness(2, 0, 0, 1);
+            title.Children.Add(tagButton);
             Grid.SetColumn(check, 4); row.Children.Add(check);
             marker = new Border { Height = 2, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-            Grid.SetRowSpan(marker, 3); Grid.SetColumnSpan(marker, 5); row.Children.Add(marker); Child = row;
+            Grid.SetRowSpan(marker, 2); Grid.SetColumnSpan(marker, 5); row.Children.Add(marker); Child = row;
             IsKeyboardFocusWithinChanged += delegate { Hover(); };
             MouseEnter += delegate { Hover(); }; MouseLeave += delegate { Hover(); };
             MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { if (!editing) { Menu(e.GetPosition((IInputElement)owner.Content)); e.Handled = true; } };
@@ -498,7 +502,7 @@ namespace LightNote
             };
         }
 
-        void Menu(Point? pointer = null) { owner.TaskMenu(Task, BeginEdit, PickSchedule, check, pointer); }
+        void Menu(Point? pointer = null) { owner.TaskMenu(Task, BeginEdit, PickSchedule, TaskAnchor, pointer); }
         void CancelRecognition()
         {
             controller.CancelRecognition(Task);
@@ -512,7 +516,7 @@ namespace LightNote
             if (Task.HasStages) { owner.EditPlan(Task); return; }
             if (Task.Repeat != null) { owner.ChangeRepeat(Task, date); return; }
             owner.PickDate(Task.DueDate ?? day, true, "截止日期", delegate(DateTime? value)
-            { controller.Tasks.SetDeadline(Task, value); board.Reveal(Task); }, detailDate.IsVisible ? (IInputElement)detailDate : date.IsVisible ? (IInputElement)date : check, Task.DueDate.HasValue && !Task.MonthOnly);
+            { controller.Tasks.SetDeadline(Task, value); board.Reveal(Task); }, date.IsVisible ? (IInputElement)date : TaskAnchor, Task.DueDate.HasValue && !Task.MonthOnly);
         }
         void SetRecognitionStatus(string status, Palette p)
         {
@@ -555,10 +559,9 @@ namespace LightNote
             day = dateDay; Group = group; bool done = group == WorkGroup.Finished;
             Palette p = Palette.Get(owner.Note.Theme);
             updating = true; check.IsChecked = done; updating = false;
-            check.Foreground = Ui.Brush(p.Accent); check.Background = Ui.Brush(p.Paper); check.BorderBrush = Ui.Brush(p.Key == "slate" ? "#9D9E99" : p.Muted);
+            StyleCheck(check, p);
             AutomationProperties.SetName(check, (done ? "取消完成：" : "完成：") + Task.Text);
-            check.ToolTip = done ? "取消完成 · " + Task.Text :
-                (Task.HasStages ? "完成整个任务 · " : "标记完成 · ") + Task.Text;
+            check.ToolTip = (done ? "取消完成 · " : "标记完成 · ") + Task.Text;
             AutomationProperties.SetName(handle, "拖动排序：" + Task.Text);
             AutomationProperties.SetName(edit, "编辑任务内容：" + Task.Text);
             ordinal.Text = number.ToString("00"); ordinal.Foreground = Ui.Brush(p.Key == "slate" ? "#8B8C89" : p.Muted);
@@ -582,89 +585,33 @@ namespace LightNote
             AutomationProperties.SetName(projectButton, "项目：" + projectName + " · " + Task.Text);
             DateTime? due = Task.DueDate;
             var tags = MemoTag.Read(Task);
-            bool tagged = tags.Any(t => !t.Hidden);
             bool monthOnly = Task.MonthOnly && due.HasValue;
-            bool detail = !done && due.HasValue && (tagged || monthOnly);
             label.ToolTip = String.IsNullOrEmpty(Task.OriginalText) || Task.OriginalText == Task.Text ? null :
                 new TextBlock { Text = "原文  " + Task.OriginalText, TextWrapping = TextWrapping.Wrap, MaxWidth = 310 };
             TagViews.Render(tagButton, tags, p, false);
             AutomationProperties.SetName(tagButton, "编辑标签：" + Task.Text);
-            bool inlineDate = !done && !detail && (!tagged || Task.Repeat != null);
-            date.Visibility = inlineDate ? Visibility.Visible : Visibility.Collapsed;
-            actions.Width = inlineDate ? new GridLength(DateWidth) : GridLength.Auto;
-            Grid.SetColumn(tagButton, inlineDate ? 2 : 3);
-            if (inlineDate && tagged)
-            {
-                Grid.SetRow(tagButton, 1);
-                tagButton.HorizontalAlignment = HorizontalAlignment.Left;
-            }
-            else
-            {
-                Grid.SetRow(tagButton, 0);
-                tagButton.HorizontalAlignment = HorizontalAlignment.Right;
-            }
-            detailDate.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
-            bool late = due.HasValue && due.Value < day && !Task.Tentative && !monthOnly;
-            bool urgent = due.HasValue && due.Value == day && !Task.Tentative && !monthOnly;
-            string caption = Task.Repeat != null ? (Task.Repeat == "daily" ? "每天" : "周一至五") :
-                due.HasValue ? WorkDates.Caption(due.Value, day) : Task.ScheduleStart < day ? "顺延" : "";
-            bool numeric = due.HasValue && !late && (day.Date != DateTime.Today || (due.Value - day).Days > 2);
-            if (numeric) caption = Planner.FormatDate(due.Value, due.Value.Year == day.Year ? "MM.dd" : "yyyy.MM.dd");
-            if (due.HasValue && !late && (Task.OriginalText != null || Task.Tentative))
-            {
-                numeric = true;
-                caption = TaskRecognition.DateText(due.Value, day, detail);
-            }
-            if (late) caption = (day - due.Value).Days < 1000 ? "逾期 " + (day - due.Value).Days + "天" : "已逾期";
             string tip = Task.Repeat != null ? "修改重复安排" : due.HasValue ? "截止日期 " + Task.DueOn :
                 (Task.ScheduleStart < day ? Task.CreatedOn + " 创建，" : "") + "设置截止日期";
             if (Task.Tentative) tip += " · 弹性安排，不标记逾期";
-            if (Task.HasStages && due.HasValue)
-            {
-                tip = "总截止日 " + Task.DueOn + " · 编辑阶段";
-                if (!late)
-                {
-                    caption = TaskRecognition.DateText(due.Value, day, false);
-                    if (caption.Length <= 5) { caption = "总截止 " + caption; numeric = false; }
-                }
-            }
+            if (Task.HasStages) tip = "总截止日 " + Task.DueOn + (done ? "" : " · 编辑阶段");
             if (monthOnly) tip = "截止日期 " + TaskRecognition.MonthText(due.Value) + " · 仅指定月份，不标记逾期";
-            AutomationProperties.SetName(date, tip + "：" + Task.Text); date.ToolTip = tip;
-            date.FontFamily = numeric ? Ui.Figures : Ui.InterfaceFont;
-            date.FontSize = numeric && caption.Length < 10 ? 12.5 : 11.5;
-            date.Padding = new Thickness(numeric ? 1 : 4, 1, 3, 1);
-            if (Task.HasStages && !late && !numeric)
-            {
-                date.Padding = new Thickness(0, 1, 3, 1);
-                date.FontSize = caption.Length >= 9 ? 10.5 : 11;
-            }
+            AutomationProperties.SetName(date, tip + "：" + Task.Text);
+            date.ToolTip = tip;
+            string caption = monthOnly ? TaskRecognition.MonthText(due.Value) :
+                due.HasValue ? TaskRecognition.DateText(due.Value, day, false) :
+                Task.Repeat != null ? (Task.Repeat == "daily" ? "每天" : "周一至五") :
+                !done && Task.ScheduleStart < day ? "顺延" : "";
+            StyleDate(date, p, caption, Task.Tentative || monthOnly || done ? null : due, done);
             if (Task.Repeat != null)
             {
                 var rule = new StackPanel { Orientation = Orientation.Horizontal };
                 rule.Children.Add(Ui.Glyph("repeat", p.Muted, 12)); rule.Children.Add(Ui.Text(" " + caption, 11, p.Muted));
                 date.Content = rule;
             }
-            else date.Content = caption.Length > 0 ? (object)caption : Ui.Glyph("calendar", p.Muted, 14);
-            date.Foreground = Ui.Brush(late ? (p.Key == "dark" ? "#FFAA99" : "#B53A32") :
-                urgent ? (p.Key == "dark" ? "#FFCC97" : "#A0581A") :
-                due.HasValue && !numeric ? p.Accent : p.Muted);
-            date.Background = late ? Ui.Brush("#18EA4545") : urgent ? Ui.Brush("#20EFA33A") : Brushes.Transparent;
             showDate = caption.Length > 0;
+            date.Visibility = showDate || !done ? Visibility.Visible : Visibility.Collapsed;
             UpdateStages(p, done);
             Hover();
-            if (!detail)
-            {
-                detailDate.Content = detailDate.ToolTip = null;
-                AutomationProperties.SetName(detailDate, "");
-                return;
-            }
-            string prefix = Task.HasStages ? "总截止日  " : "截止日期  ";
-            detailDate.Content = prefix + (monthOnly ? TaskRecognition.MonthText(due.Value) :
-                TaskRecognition.DateText(due.Value, day, true)) + (late ? " · " + caption : "");
-            detailDate.ToolTip = Task.HasStages ? tip : tip + " · 点击修改";
-            detailDate.Foreground = late || urgent ? date.Foreground : Ui.Brush(p.Muted);
-            detailDate.Background = date.Background;
-            AutomationProperties.SetName(detailDate, tip + " · " + Task.Text);
         }
 
         public void BeginEdit()

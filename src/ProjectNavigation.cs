@@ -94,9 +94,10 @@ namespace LightNote
             {
                 CloseOverlay(false);
                 Note.GroupByProject = byProject;
-                if (!byProject) Note.ManualDeadlineOrder = false;
+                Note.ManualDeadlineOrder = false;
                 FilterProjects(null);
-            }) : null, pending);
+            }) : null, pending, reviewEditor == null ? null :
+                (Func<string, int, Project>)((name, color) => pending = reviewEditor.StageProject(name, color)));
             ShowOverlay(picker, 286, back);
         }
         string ProjectName(string id)

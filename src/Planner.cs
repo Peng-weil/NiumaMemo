@@ -34,6 +34,23 @@ namespace LightNote
         [DataMember(EmitDefaultValue = false)] public List<PlanStage> Stages;
         public bool HasStages { get { return Stages != null && Stages.Count > 0; } }
         public PlanStage NextStage { get { return HasStages ? Stages.FirstOrDefault(s => !s.Done) : null; } }
+        // Older versions allowed closing a plan without ticking all its stages.
+        // Preserve that explicit decision until the user reopens the plan.
+        internal bool ClosedEarly { get { return Done && NextStage != null; } }
+        internal string StageCompletionDate
+        {
+            get
+            {
+                // Stage order is by deadline, not by the date a stage was ticked.
+                return HasStages && NextStage == null ? Stages.Max(s => s.CompletedOn) : null;
+            }
+        }
+        internal void RefreshStageCompletion()
+        {
+            if (!HasStages) return;
+            CompletedOn = StageCompletionDate;
+            Done = CompletedOn != null;
+        }
         public DateTime? ActionDate
         {
             get
@@ -83,6 +100,8 @@ namespace LightNote
                 CompletedDays = CompletedDays.Where(key => DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)).Distinct().ToList();
                 if (CompletedDays.Count == 0) CompletedDays = null;
             }
+            // Backfill old plans waiting for the extra, manual final tick.
+            if (!Done) RefreshStageCompletion();
             if (!Done) CompletedOn = null;
             else
             {
@@ -163,12 +182,18 @@ namespace LightNote
             task.Done = false;
             task.CompletedOn = null;
         }
+        internal static bool CanToggleCompletion(PlannerTask task, bool done, DateTime day)
+        {
+            if (done) return !task.HasStages && IsPending(task, day);
+            // Ticks from a former recurring schedule are separate from today's plan.
+            return DoneOn(task, day) && (!task.HasStages || task.ClosedEarly || task.CompletedOn != DateKey(day));
+        }
         public static void Complete(PlannerTask task, bool done, DateTime day)
         {
+            if (!CanToggleCompletion(task, done, day)) return;
             string key = DateKey(day);
             if (done)
             {
-                if (!IsPending(task, day)) return;
                 if (IsRepeat(task.Repeat)) RecordDay(task, key);
                 else { task.Done = true; task.CompletedOn = key; }
             }

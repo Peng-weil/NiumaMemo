@@ -38,12 +38,13 @@ namespace LightNote
             }
             internal TextBox Input(int line = 1) { return MonthUiTests.Named<TextBox>(View, "新增任务 " + line); }
             internal Button Button(string name) { return MonthUiTests.Named<Button>(View, name); }
-            internal void Click(string name)
+            internal void Click(string name, bool confirm = true)
             {
                 Layout();
                 var b = Button(name);
                 if (!b.IsEnabled) throw new InvalidOperationException("按钮不可用 " + name);
                 b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Layout();
+                if (confirm && name == "添加任务 1" && TaskReviewTests.ConfirmIfOpen(View)) Layout();
             }
             internal void Pick(string name) { Click("设置项目 1"); Click(name); }
             internal void Write(string text) { Input().Text = text; Layout(); }
@@ -63,6 +64,31 @@ namespace LightNote
         internal static void Run(string root, Action<bool,string> check)
         {
             string dir = Path.Combine(root, "project-routing");
+            using (var d = new Desk(new Persistence(Path.Combine(dir, "task-header"))))
+            {
+                const string named = "新建一个印刷任务，尽量年前完成校对（试样K7）";
+                d.Write(named);
+                d.Click("添加任务 1", false);
+                check(MonthUiTests.Named<TextBox>(d.View, "确认任务标题").Text == "完成校对" &&
+                    !d.Store.Projects.Any() && !d.Store.PlannerTasks.Any(), "未知项目也能提取正文，不自动写入");
+                d.Click("确认任务项目"); d.Click("印刷，待创建"); d.Click("确认添加");
+                var project = d.Store.Projects.Single();
+                var first = d.Store.PlannerTasks.Single();
+                check(first.ProjectId == project.Id && first.OriginalText == named && first.Text == "完成校对" &&
+                    first.Tentative && first.DueOn == "2027-02-05" && d.Visible(first) &&
+                    MemoTag.Read(first).Select(t => t.Text).SequenceEqual(new[] { "春节前", "试样K7" }),
+                    "任务前缀不混入标题，年前识别春节，保留完整输入和两个标签");
+                d.Write("创建一条印刷待办：尽量年底前核对终稿（试样K8）"); d.Click("添加任务 1");
+                var next = d.Store.PlannerTasks.Last();
+                check(next.ProjectId == project.Id && next.Text == "核对终稿" && next.DueOn == "2026-12-31" &&
+                    next.Tentative && MemoTag.Read(next).Select(t => t.Text).SequenceEqual(new[] { "年底", "试样K8" }) &&
+                    d.Store.Projects.Count == 1, "同名待办复用项目，年底按公历计算");
+                d.Write("新建一个装订任务，明天交样"); d.Pick("印刷，已选"); d.Click("添加任务 1");
+                d.Write("新建一个任务，明天复核"); d.Click("添加任务 1");
+                check(d.Store.PlannerTasks.Skip(2).Select(t => t.Text).SequenceEqual(new[] { "交样", "复核" }) &&
+                    d.Store.PlannerTasks.Skip(2).All(t => t.ProjectId == project.Id && t.DueOn == "2026-12-27") &&
+                    d.Store.Projects.Count == 1, "提交前可手动改选项目，无名称的任务沿用当前项目");
+            }
             var disk = new Persistence(Path.Combine(dir, "desk"));
             using (var d = new Desk(disk))
             {

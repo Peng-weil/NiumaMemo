@@ -125,7 +125,7 @@ namespace LightNote
             if (Note.View == "tasks") Command(menu, "sparkles", "智能识别", ShowRecognitionSettings,
                 controller.Models != null && controller.Models.Configured ? "管理模型和测试连接" : "本地识别已开启，可配置 AI 识别");
             if (Note.View == "tasks" && controller.Tasks.CanUndoFor(Note.Id))
-                Command(menu, "undo", controller.Tasks.UndoLabelFor(Note.Id), delegate { controller.Tasks.UndoCompletion(Note.Id); FocusComposer(); },
+                Command(menu, "undo", controller.Tasks.UndoLabelFor(Note.Id), delegate { UndoTaskChange(); FocusComposer(); },
                     controller.Tasks.CompletionMessageFor(Note.Id));
             Divide(menu);
             Note target = OpenArchive ?? Note;
@@ -202,6 +202,8 @@ namespace LightNote
         public void TaskMenu(PlannerTask task, Action edit, Action schedule, IInputElement back, Point? pointer = null)
         {
             var menu = CommandList();
+            if (task.ClosedEarly && task.CompletedOn == Planner.DateKey(selectedDay))
+                Command(menu, "repeat", "重新打开任务", delegate { controller.Tasks.Complete(task, false, selectedDay); board.Reveal(task); }, "保留原有阶段进度");
             if (!task.HasStages || task.Done) Command(menu, "pencil", "编辑任务", edit, null, "F2");
             if (task.Repeat == null && !task.Done && !Planner.DoneOn(task, selectedDay))
                 Command(menu, "stages", task.HasStages ? "编辑分阶段任务" : "拆为分阶段任务",

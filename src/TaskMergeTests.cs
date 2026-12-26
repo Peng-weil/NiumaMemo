@@ -54,14 +54,47 @@ namespace LightNote
             a = ArchiveJson.Copy(plan); b = ArchiveJson.Copy(plan);
             a.Stages.RemoveAt(0); b.Stages[1].CompletedOn = "2027-01-04";
             m = TaskMerge.Combine(plan, a, b, NoQuestion);
-            check(m.Stages.Single().Id == plan.Stages[1].Id && m.Stages.Single().Done && !m.Done,
-                "一边删除阶段另一边勾选其余阶段，已删阶段不复活，总任务不自动完成");
+            check(m.Stages.Single().Id == plan.Stages[1].Id && m.Stages.Single().Done && m.Done && m.CompletedOn == "2027-01-04",
+                "一边删除阶段另一边勾选其余阶段，已删阶段不复活，总任务按剩余进度自动完成");
             b.Stages[0].Text = "新构思";
             asked = 0;
             m = TaskMerge.Combine(plan, a, b, accept);
             var without = TaskMerge.Combine(plan, a, b, delegate { return false; });
             check(asked == 1 && m.Stages.Count == 2 && m.Stages[0].Text == "新构思" && without.Stages.Single().Done,
                 "同一阶段一删一改可明确选择删除或保留");
+
+            a = ArchiveJson.Copy(plan); b = ArchiveJson.Copy(plan);
+            a.Stages[0].CompletedOn = "2027-01-06";
+            b.Stages[1].CompletedOn = "2027-01-04";
+            m = TaskMerge.Combine(plan, a, b, NoQuestion);
+            check(m.Done && m.CompletedOn == "2027-01-06" && m.CompletedDays == null &&
+                ArchiveJson.Same(m, TaskMerge.Combine(plan, b, a, NoQuestion)),
+                "两台电脑各完成不同阶段，合并后按实际最晚完成日结清，顺序不影响结果");
+            var legacy = ArchiveJson.Copy(m);
+            legacy.Done = false; legacy.CompletedOn = null;
+            var oldArchive = new ArchiveContents { Tasks = new List<PlannerTask> { legacy } };
+            var comparable = oldArchive.ForMerge();
+            check(!legacy.Done && legacy.CompletedOn == null && ArchiveJson.Same(m, comparable.Tasks.Single()) &&
+                comparable.ForMerge() == comparable, "旧版存档在比较前统一完成状态，不回写原始存档或重复迁移");
+            b = ArchiveJson.Copy(a);
+            b.Stages.Add(new PlanStage { Text = "校对", DueOn = "2027-01-08" });
+            var extended = TaskMerge.Combine(a, m, b, NoQuestion);
+            check(!extended.Done && extended.CompletedOn == null && extended.CompletedDays == null &&
+                extended.NextStage.Text == "校对" && extended.Stages.Count(s => s.Done) == 2,
+                "一边完成已有阶段、另一边补充新阶段时计划继续待办，不留下虚假完成日");
+            b = ArchiveJson.Copy(m);
+            b.Stages[1].CompletedOn = "2027-01-07"; b.RefreshStageCompletion();
+            asked = 0;
+            var picked = TaskMerge.Combine(a, m, b, accept);
+            check(asked == 1 && picked.Done && picked.CompletedOn == "2027-01-07" && picked.CompletedDays == null,
+                "同一末阶段在两端勾选日期不同，只询问一次并同步总完成日");
+            a = ArchiveJson.Copy(m); b = ArchiveJson.Copy(m);
+            a.Stages[0].CompletedOn = null; a.RefreshStageCompletion();
+            b.Text = "修改报告";
+            var active = TaskMerge.Combine(m, a, b, NoQuestion);
+            check(!active.Done && active.CompletedOn == null && active.CompletedDays == null &&
+                active.Text == b.Text && !active.Stages[0].Done && active.Stages[1].Done,
+                "一端取消已完成计划的一步、另一端改名，合并后计划重开且保留其他进度");
 
             a = ArchiveJson.Copy(plan); b = ArchiveJson.Copy(plan);
             a.DueOn = "2027-01-08"; b.Stages[1].DueOn = "2027-01-09";

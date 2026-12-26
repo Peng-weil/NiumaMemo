@@ -76,9 +76,9 @@ namespace LightNote
             check(!first.Done && service.UndoCompletion() && first.CompletedOn == Planner.DateKey(tick),
                 "跨日取消阶段完成后撤销，恢复当时的完成日期");
             service.Complete(plan, true, tick);
-            service.SetStageDone(plan, plan.Stages[1], true, tick);
-            check(plan.Done && plan.NextStage == plan.Stages[1] && service.UndoCompletion() && !plan.Done && first.Done,
-                "主动提前完成总任务不会代勾后续阶段，重开后进度保留");
+            Planner.Complete(plan, true, tick);
+            check(!plan.Done && plan.NextStage == plan.Stages[1] && !service.CanUndoCompletion && first.Done,
+                "不能绕过未完成的阶段勾选总任务，也不生成无效撤销");
 
             long order = plan.Order;
             var copied = plan.Stages.Select(s => s.Copy()).ToList();
@@ -95,8 +95,22 @@ namespace LightNote
                 "在同一便签编辑和推进阶段，旧编辑框不会覆盖实时勾选或取消记录");
             service.SetStageDone(plan, plan.Stages[2], true, due);
             service.SetStageDone(plan, plan.Stages[3], true, due);
-            check(plan.NextStage == null && plan.ActionDate == due && !plan.Done && Planner.IsPending(plan, due.AddDays(1)),
-                "阶段全部完成后保留总任务，待手动确认完成");
+            service.Complete(plan, false, due);
+            check(plan.NextStage == null && plan.ActionDate == due && plan.Done && plan.CompletedOn == Planner.DateKey(due) &&
+                Planner.Completed(store, due).Single() == plan && !Planner.IsPending(plan, due.AddDays(1)) &&
+                service.CompletionMessage.Contains("已完成全部阶段") && service.CompletionMessage.Contains(plan.Text),
+                "最后一个阶段完成即归入当天已完成，不能独立取消总任务");
+            check(service.UndoCompletion() && plan.NextStage == plan.Stages[3] && !plan.Done && plan.CompletedOn == null &&
+                plan.Stages.Take(3).All(s => s.Done) && Planner.IsPending(plan, due) && !Planner.Completed(store, due).Any(),
+                "撤销最后一次勾选同时重开计划，其他阶段保持完成");
+            service.SetStageDone(plan, plan.Stages[3], true, due.AddDays(-1));
+            check(plan.Done && plan.CompletedOn == Planner.DateKey(due) && !Planner.DoneOn(plan, due.AddDays(-1)),
+                "补勾较早日期的阶段时取各阶段实际完成日中的最晚一天");
+            service.SetStageDone(plan, plan.Stages[0], false, due.AddDays(1));
+            check(!plan.Done && plan.CompletedOn == null && plan.NextStage == plan.Stages[0] &&
+                service.UndoCompletion() && plan.Done && plan.CompletedOn == Planner.DateKey(due) &&
+                plan.Stages[0].CompletedOn == Planner.DateKey(tick),
+                "从已完成计划中取消任一阶段会重开，撤销后恢复阶段与计划各自的完成日期");
 
             var disk = new Persistence(Path.Combine(root, "stages"));
             disk.Save(store);
@@ -104,7 +118,26 @@ namespace LightNote
             check(reopened.Id == plan.Id && reopened.ProjectId == research.Id && reopened.DueDate == due &&
                 reopened.Stages.Select(s => s.Id).SequenceEqual(plan.Stages.Select(s => s.Id)) &&
                 reopened.Stages.Select(s => s.CompletedOn).SequenceEqual(plan.Stages.Select(s => s.CompletedOn)) &&
-                reopened.NextStage == null && !reopened.Done, "重新打开仍保留总截止、各阶段顺序、独立完成记录与项目");
+                reopened.NextStage == null && reopened.Done && reopened.CompletedOn == plan.CompletedOn,
+                "重新打开仍保留总截止、各阶段顺序、独立完成记录与项目");
+            reopened.Done = false; reopened.CompletedOn = null;
+            reopened.Normalize();
+            check(reopened.Done && reopened.CompletedOn == plan.CompletedOn,
+                "旧版已勾完所有阶段但未手动确认的计划按真实日期自动完成");
+            var oldService = new TaskService(new NoteStore { PlannerTasks = new List<PlannerTask> { reopened } });
+            var confirmed = due.AddDays(2);
+            reopened.CompletedOn = Planner.DateKey(confirmed);
+            reopened.Normalize();
+            oldService.SetStageDone(reopened, reopened.Stages[0], false, confirmed);
+            check(!reopened.Done && oldService.UndoCompletion() && reopened.Done && Planner.DoneOn(reopened, confirmed) &&
+                !Planner.DoneOn(reopened, due), "旧版另日手动确认的计划，撤销重开后保留原确认日");
+            reopened.Stages[1].CompletedOn = null;
+            reopened.Normalize();
+            check(reopened.ClosedEarly && Planner.DoneOn(reopened, confirmed) && !reopened.Stages[1].Done,
+                "旧版提前关闭的计划保留原完成日和未勾选的阶段");
+            oldService.Complete(reopened, false, confirmed);
+            check(!reopened.Done && reopened.CompletedOn == null && reopened.NextStage == reopened.Stages[1] &&
+                reopened.Stages.Count(s => s.Done) == 3, "重开旧版提前关闭的计划时保留所有阶段进度");
             service.Remove(plan); service.RemoveProject(research);
             check(!store.PlannerTasks.Any() && service.UndoCompletion() && store.PlannerTasks.Single() == plan &&
                 plan.ProjectId == null && plan.Stages.Count == 4 && plan.Stages.All(s => s.Done),
@@ -120,6 +153,18 @@ namespace LightNote
                 before + 1 == edits && split == older[0] && split.Id == id && split.NoteId == "old" &&
                 split.OriginalText == "原始内容" && split.Order == 1 && Planner.LongTerm(store, day).Contains(split) &&
                 !Planner.Daily(store, day).Contains(split), "旧任务可原位拆分，保留原文和所属便签，重复任务不被改写");
+            service.SetStageDone(split, split.Stages[0], true, tick);
+            service.SavePlan(split, split.Text, due, null, split.Stages.Take(1).ToList(), due, "old");
+            check(split.Done && split.CompletedOn == Planner.DateKey(tick) && !service.CanUndoFor("old"),
+                "编辑时移除仅剩的未完成阶段，按保留下来的完成记录结清计划");
+            service.Complete(older[1], true, day);
+            service.SetRepeat(older[1], null, tick);
+            var previous = service.SavePlan(older[1], older[1].Text, due, null, stages.Take(1).ToList(), tick, "old");
+            service.SetStageDone(previous, previous.Stages[0], true, tick);
+            service.SetStageDone(previous, previous.Stages[0], false, day);
+            service.Complete(previous, false, day);
+            check(previous.Done && previous.Stages[0].Done && Planner.DoneOn(previous, tick) && !Planner.DoneOn(previous, day),
+                "历史重复记录与当前计划的完成状态分别管理");
         }
     }
 }

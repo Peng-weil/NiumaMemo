@@ -16,17 +16,27 @@ namespace LightNote
             @"^[\p{L}]{1,20}[\s_-]?[a-z]?[0-9]{1,6}(?:[-.][a-z0-9]{1,6})*$");
         static readonly Regex Requirement = Pattern(
             @"不(?!晚于)|勿|禁止|严禁|切勿|务必|须|不能|无需|未完成|避免|至少|至多|超过|含税|[<>≤≥=%％]");
+        static readonly Regex QuantityPrefix = Pattern(@"(?:金额|预算|总额|成本|价格|单价|数量|总量|评分|分数|目标|指标|占比|比例|利率)$");
 
         internal static bool ProtectedText(string text)
         {
             return Requirement.IsMatch(text) || Metrics.IsMatch(text);
         }
 
-        internal static bool SafeNode(string value)
+        internal static bool SafeNode(string value, bool codeList = false)
         {
-            return !String.IsNullOrWhiteSpace(value) && value.Any(Char.IsLetter) &&
-                !ProtectedText(value) && !Dates.IsMatch(value) &&
-                !Regex.IsMatch(value, @"[（）\[\]【】()，,。；;、：:\r\n]");
+            if (String.IsNullOrWhiteSpace(value) || !value.Any(Char.IsLetter) || ProtectedText(value) ||
+                Regex.IsMatch(value, @"[（）\[\]【】()，,。；;、：:\r\n]")) return false;
+            var match = Dates.Match(value);
+            if (!match.Success) return true;
+            // A dotted identifier can resemble a month/day. Only accept it in
+            // explicit tags or alongside another code, with no scheduling cues.
+            if (!codeList || !Code.IsMatch(value) || !match.Groups["numeric"].Success ||
+                !match.Value.Contains(".") || match.Index + match.Length != value.Length ||
+                Candidate(value, match)) return false;
+            string prefix = value.Substring(0, match.Index);
+            return prefix.Length > 0 && Char.IsLetter(prefix.Last()) && !Before.IsMatch(prefix) &&
+                !NonDatePrefix.IsMatch(prefix) && !QuantityPrefix.IsMatch(prefix) && !Soft.IsMatch(prefix);
         }
 
         internal static void AddTag(List<MemoTag> tags, string kind, string text)
@@ -59,10 +69,12 @@ namespace LightNote
                 }
                 bool marked = match.Value[0] == '【' || match.Value[0] == '[';
                 bool complete = true;
-                foreach (string part in TagParts(match))
+                var parts = TagParts(match);
+                bool codes = marked || (parts.Length > 1 && parts.Any(s => Code.IsMatch(s) && SafeNode(s)));
+                foreach (string part in parts)
                 {
                     if (tags.Count == 12) break;
-                    if ((marked || Code.IsMatch(part)) && SafeNode(part)) AddTag(tags, "node", part);
+                    if ((marked || Code.IsMatch(part)) && SafeNode(part, codes)) AddTag(tags, "node", part);
                     else complete = false;
                 }
                 if (complete) covered = match.Index + match.Length;

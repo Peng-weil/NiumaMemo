@@ -51,6 +51,7 @@ namespace LightNote
                     Button b = Find<Button>(content, name);
                     if (b == null || !b.IsEnabled || b.Visibility != Visibility.Visible) throw new Exception("按钮不可用 " + name);
                     b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                    if (name == "添加任务 1") TaskReviewTests.ConfirmIfOpen(content);
                 };
                 string project = store.Projects[4].Id;
                 window.FilterProjects(project); window.ShowTasks(day); layout();
@@ -84,6 +85,12 @@ namespace LightNote
                     store.PlannerTasks.Last().DueOn == null, "关闭建议后按原文保存");
                 input.Text = "六月中旬提交结题报告"; click("调整识别日期 1"); click("清除截止日期"); click("添加任务 1");
                 check(store.PlannerTasks.Last().DueOn == null && store.PlannerTasks.Last().Text == "六月中旬提交结题报告", "主动清除截止日后不重复建议或丢弃原文");
+                input.Text = "明天请购耗材"; click("调整识别日期 1"); click("清除截止日期");
+                input.AppendText("和设备"); layout();
+                check(note.Drafts.Single().NoAutoDate, "追加文字不会推翻刚清除日期的选择");
+                input.SelectAll(); input.SelectedText = "下周五复核"; layout(); click("添加任务 1");
+                check(store.PlannerTasks.Last().DueOn == "2027-01-01" && store.PlannerTasks.Last().Text == "复核",
+                    "全选换成新任务，重新识别新句子的日期");
                 input.Text = Sample; click("设置截止日期 1");
                 Find<TextBox>(content, "输入日期").Text = "2027-02-03"; click("确认输入的日期"); click("添加任务 1");
                 check(store.PlannerTasks.Last().DueOn == "2027-02-03" && store.PlannerTasks.Last().DateLabel == null &&
@@ -154,6 +161,7 @@ namespace LightNote
                         Find<Border>(view, "重要节点 春节前") != null && input().Text == phrase,
                         "建项目并添加任务先预览日期和项目，打字时没有写入");
                     click("添加任务 1");
+                    TaskReviewTests.ConfirmIfOpen(view);
                     var first = store.PlannerTasks.Single();
                     var project = store.Projects.Single();
                     check(first.ProjectId == project.Id && project.Name == "展览" && first.Text == "完成样册编写" &&
@@ -161,6 +169,7 @@ namespace LightNote
                         note.ProjectFilter == project.Id && first.OriginalText == phrase && input().Text == "" &&
                         file.Load().PlannerTasks.Single().OriginalText == phrase, "离线一条指令建项目、归类、提取软截止日，保留原文并清空草稿");
                     enter("新建一个展览项目，明天复核清单");
+                    TaskReviewTests.ConfirmIfOpen(view);
                     check(store.Projects.Count == 1 && store.PlannerTasks.Count == 2 &&
                         store.PlannerTasks.Last().Text == "复核清单" && store.PlannerTasks.Last().ProjectId == project.Id,
                         "复用同名项目，既有任务不变");
@@ -177,6 +186,7 @@ namespace LightNote
                     check(store.Projects.Count == 2 && note.ProjectFilter == store.Projects.Last().Id &&
                         store.PlannerTasks.Count == 2, "仅新建项目会切换项目，不生成空待办");
                     enter("展览：每天整理展柜");
+                    check(TaskReviewTests.ConfirmIfOpen(view), "带项目的重复任务先核对归属和重复方式");
                     check(store.PlannerTasks.Last().Repeat == "daily" && store.PlannerTasks.Last().Text == "整理展柜" &&
                         store.PlannerTasks.Last().ProjectId == project.Id, "项目简称和重复任务可一起输入");
                     const string postpone = "把复核清单改到下周五";

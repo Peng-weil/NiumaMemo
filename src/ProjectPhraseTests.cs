@@ -11,7 +11,7 @@ namespace LightNote
             store.Projects.Add(new Project { Name = "展览" });
             store.Projects.Add(new Project { Name = "Atlas" });
             store.Projects.Add(new Project { Name = "采购项目" });
-            Func<string,ProjectPhrase> parse = s => ProjectPhrase.Parse(s, store);
+            Func<string,ProjectPhrase> parse = s => ProjectPhrase.Parse(s, store) ?? ProjectPhrase.ParseTaskHeader(store, s);
             Func<string,string,string,bool,bool> matches = (input, name, body, create) => {
                 var phrase = parse(input);
                 return phrase != null && phrase.Error == null && phrase.Name == name &&
@@ -51,6 +51,21 @@ namespace LightNote
                 matches("在展览项目下新建一个分阶段任务：校对；排版", "展览", "新建一个分阶段任务：校对；排版", false) &&
                 matches("新建服装项目并添加分阶段任务：裁剪；试穿", "服装", "添加分阶段任务：裁剪；试穿", true),
                 "可向已有项目直接添加任务，阶段任务留给相应编辑器继续处理");
+            check(matches("新建一个校样任务，尽量年前完成复核（试样K7）", null, "尽量年前完成复核（试样K7）", false) &&
+                matches("请帮我创建一条「东厅，A」待办：年底前布展", null, "年底前布展", false) &&
+                matches("新增一项展览的任务，确认展位", "展览", "确认展位", false) &&
+                matches("建个采购任务: 明天核对", "采购项目", "明天核对", false) &&
+                parse("新建一个条码任务，核对清单").SuggestedName == "条码" &&
+                parse("新建一个项目组任务，分发文件").SuggestedName == "项目组" &&
+                matches("新建一个展览项目的任务，明天布展", "展览", "明天布展", false) &&
+                matches("新建一个任务，明天布展", null, "明天布展", false),
+                "任务或待办前可写项目简称，用正文分隔符确定边界，无项目名则沿用手选");
+            check(new[] { "新建任务清单，明天检查", "新建一个展览任务", "新建一个校样任务，。", "创建一条明天的任务，复核",
+                "新建一个紧急任务，联系场馆", "新建一个每周任务，检查灯光", "新建一个分阶段任务，周五完成布展",
+                "新建一个阶段性任务，周五完成布展", "明天新建一个校样任务，印刷", "不要新建校样任务，原样保留",
+                "新建两个校样任务，复核", "新建一张便签，写下任务" }.All(s => parse(s) == null) &&
+                !parse("添加一个下载任务，周五检查").Create,
+                "任务名、时间和类型、未写完的任务以及其他操作不会被当作新项目");
             check(new[] { "新建一个项目方案", "研究展览项目", "不要创建布展项目", "把展览项目改名为活动",
                 "新建项目文件，核对版本", "备注：场地备选", "展览项目经理开会", "拆分展览项目，明天定稿", "建设示范项目", "新建两个项目",
                 "请将展览项目移到首页", "在展览项目下修改原任务", "明天 08:30 到现场", "新建一条任务核对展览项目",
@@ -65,6 +80,10 @@ namespace LightNote
             check(matches("新建「采购」项目", "采购", "", true) && matches("新建「采购项目」项目", "采购项目", "", false),
                 "引号内项目名称按原样查找，避免把新名称错误归并到有后缀的项目");
             store.Projects.Add(new Project { Name = "采购" });
+            store.Projects.Add(new Project { Name = "分阶段" });
+            check(parse("新建一个分阶段任务，明天布展") == null &&
+                matches("新建一个「分阶段」任务，明天布展", "分阶段", "明天布展", false),
+                "同名项目不抢占分阶段指令，引号可明确指定项目");
             store.Projects.Add(new Project { Name = "展区，东" });
             check(matches("采购：核对规格", "采购", "核对规格", false) &&
                 matches("在采购项目下添加任务：检查库存", "采购项目", "检查库存", false) &&

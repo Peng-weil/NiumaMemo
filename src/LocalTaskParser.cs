@@ -81,6 +81,11 @@ namespace LightNote
                 TimeSpan.FromMilliseconds(100));
         }
 
+        internal static bool HasTimeHint(string text)
+        {
+            return Dates.IsMatch(text) || Soft.IsMatch(text) || WorkEvent.IsMatch(text);
+        }
+
         public static TaskInsight Parse(string text, DateTime day)
         { return Parse(text, day, false); }
 

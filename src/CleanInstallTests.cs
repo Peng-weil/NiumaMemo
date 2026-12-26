@@ -60,6 +60,7 @@ namespace LightNote
                     "重命名只更改便签名称，不替换、清空或提交已有任务草稿");
                 input.Text = "儿童节之前，准备彩旗";
                 click("添加任务 1");
+                TaskReviewTests.ConfirmIfOpen(view);
                 var task = store.PlannerTasks.Single();
                 check(task.NoteId == first.Id && task.ProjectId == null && task.Text == "准备彩旗" &&
                     task.DateLabel == "儿童节前" && task.DueDate >= DateTime.Today && task.DueDate.Value.Month == 5 &&
@@ -205,6 +206,7 @@ namespace LightNote
                     "在未来日期设置截止日时，显示相对日期的计算基准");
                 click("次日 · " + Planner.DateKey(future.AddDays(1))); click("添加任务 1");
                 input.Text = "明天整理材料"; click("添加任务 1");
+                TaskReviewTests.ConfirmIfOpen(view);
                 check(store.PlannerTasks.Count == 2 && store.PlannerTasks.All(t => t.StartDate == future &&
                     t.DueDate == future.AddDays(1)) && Visible<PlannerBoard>(view).Single().LateCount == 0,
                     "未来日期使用次日快捷项和文字明天得到同一天，新建任务不误报逾期");
