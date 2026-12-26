@@ -138,11 +138,13 @@ namespace LightNote
                 var mark = Find(content, "拖动便签");
                 double initialWidth = caption.ActualWidth;
                 window.ShowTasks(DateTime.Today.AddYears(1)); layout();
-                bool yearFits = caption.ActualWidth >= initialWidth - 1;
+                double yearWidth = caption.ActualWidth;
+                bool yearFits = yearWidth >= initialWidth - 1;
                 window.ShowTasks(DateTime.Today); layout();
                 check(caption.Visibility == Visibility.Visible && caption.ActualWidth >= 28 &&
                     yearFits && ((TextBlock)caption.Content).Text == note.Title && (caption.ToolTip as string).Contains("拖动"),
-                    width + " 宽的标题可单击，切到跨年日期不挤掉便签名，悬停提示改名和移动");
+                    width + " 宽的标题可单击，切到跨年日期不挤掉便签名，悬停提示改名和移动（" +
+                    initialWidth + " → " + yearWidth + "）");
                 caption.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
                 var editor = (TextBox)Find(content, "便签名称");
                 var nameBounds = editor.TransformToAncestor(content).TransformBounds(new Rect(editor.RenderSize));

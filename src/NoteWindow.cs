@@ -363,6 +363,12 @@ namespace LightNote
         {
             bool today = selectedDay == DateTime.Today;
             int level = HeaderMode(Layout.ActualWidth > 0 ? Layout.ActualWidth : Width - 2);
+            // At 100% scaling the year and the Today shortcut need extra room.
+            // Trim padding on narrow notes instead of shrinking the title or date text.
+            double tabInset = level == 0 ? 3 : 5;
+            foreach (var tab in tabs.Values) tab.Padding = new Thickness(tabInset, 1, tabInset, 2);
+            todayButton.Padding = level == 0 ? new Thickness(2, 1, 2, 1) : new Thickness(3, 1, 3, 1);
+            dateButton.Padding = level == 0 ? new Thickness(1, 2, 1, 2) : new Thickness(3, 2, 3, 2);
             appMark.Visibility = Visibility.Visible;
             var dateRow = new StackPanel { Orientation = Orientation.Horizontal };
             string pattern = level == 2 ? "yyyy.MM.dd" : selectedDay.Year == DateTime.Today.Year ? "MM.dd" : "yy.MM.dd";
