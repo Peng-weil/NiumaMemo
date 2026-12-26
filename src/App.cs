@@ -217,7 +217,7 @@ namespace LightNote
                 note.Width = source.Width; note.Height = source.Height;
                 PlaceNewNote(note, source, visible, SystemParameters.WorkArea);
             }
-            foreach (var window in windows.Values) window.RefreshCaption();
+            foreach (var window in windows.Values) { window.RefreshCaption(); window.RefreshTaskGuide(); }
             ShowNote(note);
             if (manager != null && manager.IsVisible) manager.Refresh();
             return note;
@@ -310,6 +310,8 @@ namespace LightNote
         { Store.DefaultFont = note.Font; Store.DefaultFontSize = note.FontSize; Store.DefaultTheme = note.Theme; Store.DefaultBold = note.Bold; Changed(); }
         public void PlannerChanged()
         {
+            // A real task or project edit ends onboarding, including deleting the last item.
+            Store.TaskGuideDismissed = true;
             Changed();
             foreach (NoteWindow window in windows.Values) window.OnTaskChange();
         }

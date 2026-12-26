@@ -11,6 +11,75 @@ namespace LightNote
 {
     internal static partial class ExperienceTests
     {
+        internal static void TaskGuide(string root, Action<bool,string> check)
+        {
+            var disk = new Persistence(Path.Combine(root, "task-guide"));
+            var store = disk.Load();
+            var note = store.CreateBlank();
+            // A previously launched but still unused installation also gets the guide.
+            store.Welcomed = true;
+            var today = DateTime.Today;
+            using (var controller = new Controller(Application.Current, store, disk, null, false))
+            {
+                var host = controller.GetWindow(note);
+                try
+                {
+                    var view = (FrameworkElement)host.Content;
+                    var bounds = new Rect(0, 0, Note.MinNoteWidth, Note.MinNoteHeight);
+                    Action layout = delegate { view.Measure(bounds.Size); view.Arrange(bounds); view.UpdateLayout(); };
+                    Func<Button[]> examples = () => Visible<Button>(view).Where(b =>
+                        AutomationProperties.GetName(b).StartsWith("填入示例 ")).ToArray();
+                    Action<string> click = name => {
+                        layout();
+                        Named<Button>(view, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
+                    };
+                    layout();
+                    var input = Named<TextBox>(view, "新增任务 1");
+                    var board = Visible<PlannerBoard>(view).Single();
+                    foreach (string theme in new[] { "slate", "dark" })
+                    {
+                        note.Theme = theme; host.Render(); layout();
+                        var buttons = examples();
+                        check(buttons.Length == 3 && buttons.All(b => b.ActualHeight >= 26 &&
+                            new Rect(board.RenderSize).Contains(b.TransformToAncestor(board).TransformBounds(new Rect(b.RenderSize)))) &&
+                            Visible<ScrollViewer>(board).All(s => s.ScrollableHeight < 1),
+                            "最小窗口的三条示例完整可见，无需滚动 " + theme);
+                    }
+                    controller.Changed(); controller.Flush();
+                    check(!File.ReadAllText(disk.FilePath).Contains("明天提交周报") && input.Text == "" &&
+                        !store.PlannerTasks.Any() && !store.Projects.Any(), "首次展示不会把示例写进便签或任务");
+                    host.ShowTasks(today.AddDays(-1)); layout();
+                    check(!examples().Any(), "查看历史日期不出现新手引导");
+                    host.ShowTasks(today); layout();
+                    click("填入示例 明天提交周报");
+                    check(!examples().Any() && input.Text == "明天提交周报" && input.SelectedText == "提交周报" && input.CanUndo &&
+                        Named<Button>(view, "调整识别日期 1").IsEnabled && !store.PlannerTasks.Any(),
+                        "点击示例只填入可撤销的草稿，沿用离线日期预览");
+                    input.Undo(); layout();
+                    check(input.Text == "" && examples().Length == 3, "撤销填入后可换一条示例");
+                    input.Text = "保留这个草稿"; layout();
+                    host.OpenMenu(); click("任务示例");
+                    check(!examples().Any() && input.Text == "保留这个草稿" &&
+                        Visible<TextBlock>(view).Any(t => t.Text.Contains("仅供查看")), "已有输入时从菜单只读查看，不覆盖草稿");
+                    click("关闭任务示例"); input.Clear(); layout();
+                    note.Drafts.Single().Repeat = "daily"; host.Render(); layout();
+                    check(!examples().Any(), "空白草稿已有重复设置时不填入示例");
+                    note.Drafts.Single().Repeat = null; host.Render(); layout();
+                    click("填入示例 下月中旬交初稿");
+                    input.SelectedText = "交终稿"; click("添加任务 1");
+                    var task = store.PlannerTasks.Single();
+                    check(task.Text == "交终稿" && task.DueDate == new DateTime(today.Year, today.Month, 15).AddMonths(1) &&
+                        WorkDates.Group(task, today) == WorkGroup.Later && !examples().Any(),
+                        "编辑示例后仅提交修改结果，下月中旬按下月十五日进入长期任务");
+                    check(Visible<TextBlock>(view).Any(t => t.Text.Contains("勾右侧方框完成")),
+                        "首次成功添加后提示怎么编辑和完成任务");
+                    controller.Tasks.Remove(task); layout(); controller.Flush();
+                    check(!examples().Any() && disk.Load().TaskGuideDismissed, "第一条任务删除后引导仍保持关闭");
+                }
+                finally { controller.Exiting = true; host.Close(); }
+            }
+        }
+
         internal static void CleanInstall(string root, Action<bool,string> check)
         {
             var folder = Path.Combine(root, "首次运行 with spaces");
@@ -41,6 +110,12 @@ namespace LightNote
                     !Named<Button>(view, "添加任务 1").IsEnabled,
                     "全新目录只出现一张空白便签，没有预设项目、待办、草稿正文或模型配置");
                 var input = Named<TextBox>(view, "新增任务 1");
+                click("跳过任务示例"); controller.Flush();
+                check(disk.Load().TaskGuideDismissed && input.Text == "" && !store.PlannerTasks.Any() &&
+                    Visible<TextBlock>(view).Any(t => t.Text == "暂无待办"), "跳过示例会记住选择，保留原来的空白界面");
+                host.OpenMenu(); click("任务示例"); click("填入示例 整理会议纪要");
+                check(input.Text == "整理会议纪要" && !store.PlannerTasks.Any() && !controller.Models.Configured,
+                    "跳过后可以从菜单重新试填，不用设置 API");
                 input.Text = "重命名时保留这条草稿";
                 host.Rename(); layout();
                 Named<TextBox>(view, "便签名称").Text = "演练便签"; click("保存便签名称");

@@ -120,6 +120,7 @@ namespace LightNote
             if (OpenArchive == null) Command(menu, "pencil", "重命名", Rename, "修改当前便签的名称", "F2");
             Divide(menu);
             Command(menu, "palette", "字体和配色", ShowAppearance, "调整当前便签的字号、字重和颜色");
+            if (Note.View == "tasks") Command(menu, "help", "任务示例", ShowTaskExamples, "查看任务写法和日期识别示例");
             if (Note.View == "tasks") Command(menu, "sparkles", "智能识别", ShowRecognitionSettings,
                 controller.Models != null && controller.Models.Configured ? "管理模型和测试连接" : "本地识别已开启，可配置 AI 识别");
             if (Note.View == "tasks" && controller.Tasks.CanUndoFor(Note.Id))

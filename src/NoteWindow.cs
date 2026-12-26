@@ -215,7 +215,6 @@ namespace LightNote
             todayButton.Foreground = undoButton.Foreground = Ui.Brush(palette.Accent);
             todayButton.Background = toast.Background = divider.Background = footer.BorderBrush = Ui.Brush(palette.Line);
             toastText.Foreground = Ui.Brush(palette.Ink);
-            more.ToolTip = "便签菜单 · 外观与智能识别";
             minimize.ToolTip = "收起这张便签，可从托盘的便签列表恢复";
             tabs["tasks"].ToolTip = "这张便签的任务 · Ctrl+N 快速录入";
             tabs["note"].ToolTip = "这张便签的笔记，切换日期后仍保留";
@@ -271,10 +270,12 @@ namespace LightNote
         {
             bool change = Note.View != mode;
             Note.View = mode;
+            more.ToolTip = mode == "tasks" ? "便签菜单 · 任务示例、外观与智能识别" : "便签菜单 · 外观与便签管理";
             board.Visibility = composer.Visibility = mode == "tasks" ? Visibility.Visible : Visibility.Collapsed;
             UpdateProjectStrip();
             projectStatus.Visibility = mode == "tasks" && board.HasTasks ? Visibility.Visible : Visibility.Collapsed;
             writing.Visibility = mode == "tasks" ? Visibility.Collapsed : Visibility.Visible;
+            if (mode == "tasks") RefreshTaskGuide();
             if (mode != "tasks") DismissNotice();
             StyleTabs(); UpdateDateLabel(); UpdateQuickAction();
             if (change) controller.Changed();
@@ -353,7 +354,7 @@ namespace LightNote
             toast.Visibility = Visibility.Visible; toastTimer.Start();
         }
         void DismissNotice() { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; }
-        public void AfterAdd(List<PlannerTask> tasks)
+        public void AfterAdd(List<PlannerTask> tasks, bool firstTask = false)
         {
             int notShown = tasks.Count(t => !Planner.IsPending(t, selectedDay));
             int outside = tasks.Count(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
@@ -362,6 +363,7 @@ namespace LightNote
             if (outside > 0)
                 Notice(tasks.Count == 1 ? "已添加到「" + ProjectName(tasks[0].ProjectId) + "」" : "已保存，另有 " + outside + " 条在其他分类中");
             else if (notShown > 0) Notice("已保存，周一显示 " + notShown + " 条重复任务");
+            else if (firstTask) Notice("点文字编辑，勾右侧方框完成，右键查看更多操作");
         }
         public void DayChanged(DateTime day)
         {

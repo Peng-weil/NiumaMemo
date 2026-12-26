@@ -107,6 +107,7 @@ namespace LightNote
                 Action<bool, string> check = delegate(bool ok, string message) { Require(ok, message); results.Add("PASS " + message); };
                 CalendarPanel.RunDateTests(check);
                 ExperienceTests.CleanInstall(root, check);
+                ExperienceTests.TaskGuide(root, check);
                 NoteUndoTests.Run(check);
                 NoteLookupTests.Run(check);
                 RoutineTests.Run(check);

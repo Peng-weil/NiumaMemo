@@ -24,7 +24,7 @@ namespace LightNote
             bool frame = work || args.Contains("--frame");
             bool small = args.Contains("--insight-small"), settings = args.Contains("--settings");
             bool insight = !settings && (frame || small || args.Contains("--insight"));
-            bool two = !settings && (list || plan || forms || pair || compact || insight || writing || tiny || labels);
+            bool two = !settings && (list || plan || forms || pair || (!fresh && (compact || tiny)) || insight || writing || labels);
             NoteStore store = Demo.Store();
             store.Notes[0].View = "tasks";
             store.Notes[0].Theme = "slate";
@@ -126,6 +126,7 @@ namespace LightNote
             {
                 int w = list ? 438 : tiny ? 344 : work ? 466 : fresh || menu ? 396 : frame ? 436 : compact || small ? 370 : insight || settings ? 440 : 446;
                 int h = list ? 444 : tiny ? 300 : plan ? 410 : fresh || menu ? 360 : frame ? 424 : compact || small ? 410 : insight || settings ? 438 : 570;
+                if (fresh && !two && !tiny) { w = (int)store.Notes[0].Width; h = (int)store.Notes[0].Height; }
                 int width = two ? w * 2 + 60 : w + 40, height = h + 40;
                 NoteWindow first = new NoteWindow(controller, store.Notes[0]) { Width = w, Height = h };
                 DrawingVisual canvas = new DrawingVisual();
@@ -134,7 +135,7 @@ namespace LightNote
                     drawing.DrawRectangle(Ui.Brush("#EAEAE7"), null, new Rect(0, 0, width, height));
                     if (children || conflict) first.ShowTasks(new DateTime(2027, 5, 1));
                     if (forms) { first.FilterProjects(store.Projects[0].Id); first.PreviewThreeTasks(); }
-                    if (compact || (tiny && !plan)) first.ShowTasks(DateTime.Today.AddYears(1));
+                    if (!fresh && (compact || (tiny && !plan))) first.ShowTasks(DateTime.Today.AddYears(1));
                     if (labels) first.PickProject(Project.Unclassified, true, delegate { }, null);
                     if (writing) { first.ShowNotes(); first.Editor.InsertOutline(new[] { "会议结论", "行动项", "负责人和时间" }); }
                     if (settings) first.ShowRecognitionSettings();

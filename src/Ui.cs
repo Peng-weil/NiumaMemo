@@ -201,6 +201,8 @@ namespace LightNote
                 case "repeat": data = "M 2,8 L 2,6 Q 2,4 4,4 L 13,4 M 10,1 L 13,4 L 10,7 M 14,8 L 14,10 Q 14,12 12,12 L 3,12 M 6,9 L 3,12 L 6,15"; break;
                 case "down": data = "M 4,6 L 8,10 L 12,6"; break;
                 case "right": data = "M 6,4 L 10,8 L 6,12"; break;
+                case "help": data = "M 15,8 A 7,7 0 1 1 1,8 A 7,7 0 1 1 15,8 M 5.8,6 A 2.2,2.1 0 1 1 9,7.8 Q 8,8.3 8,9.4 M 8,11.8 L 8,12"; break;
+                case "fill": data = "M 3,9 L 3,3 L 9,3 M 3,3 L 12.5,12.5"; break;
                 case "check": data = "M 2.5,8 L 6,11.5 L 13.5,4"; break;
                 case "plus": data = "M 8,2 L 8,14 M 2,8 L 14,8"; break;
                 case "pin": data = "M 5,2 L 11,2 M 6,2 L 6,7 L 3.5,10 L 12.5,10 L 10,7 L 10,2 M 8,10 L 8,15"; break;

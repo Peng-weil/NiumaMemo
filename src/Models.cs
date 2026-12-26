@@ -130,6 +130,7 @@ namespace LightNote
         [DataMember] public double DefaultFontSize = 14;
         [DataMember] public bool DefaultBold;
         [DataMember] public bool Welcomed;
+        [DataMember(EmitDefaultValue = false)] public bool TaskGuideDismissed;
         [DataMember] public bool TrayOnly;
         [DataMember(EmitDefaultValue = false)] public bool ManualRecognitionOnly;
         [DataMember] public List<Note> Notes = new List<Note>();
