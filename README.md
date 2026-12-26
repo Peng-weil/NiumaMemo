@@ -1,13 +1,15 @@
 <p align="center"><img src="docs/icon.svg" width="78" height="78" alt="牛马备忘录图标"></p>
 <h1 align="center">牛马备忘录</h1>
 <p align="center">在 Windows 桌面上写一句话，记下今天的事，也记住下个月的截止日。</p>
-<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0/NiumaMemo-v1.0-Setup.msi"><strong>下载安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0/NiumaMemo-v1.0-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0">v1.0 发布说明</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Setup.msi"><strong>下载安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0.1">v1.0.1 发布说明</a> · <a href="README.en.md">English</a></p>
 
 输入「整理中文核心期刊目录，尽量年前」，按回车。便签会把「春节前」留在任务旁边，算出具体截止日。没写日期的事，会一直留在今日待办里，直到你勾掉它。
 
 ![同一张便签的浅色与深色界面。左侧预览春节前的截止日，右侧按今日、近期和长期分组显示任务。](docs/tasks.png)
 
 ## 先记一件事
+
+第一次打开，点「明天提交周报」，直接输入自己的任务替换选中的「提交周报」，再按回车。「明天」会保留为截止日。示例可以跳过，之后在任务页右上角的「…」里选「任务示例」就能再看。
 
 1. **写任务。** 直接输入「下周五前交初稿」或「六月中旬提交结题报告」。日期可以点日历改。常用中文日期和节日识别离线可用。
 2. **分项目。** 点输入框旁的「项目」创建分类。不同便签共用项目名称和颜色，各自保存任务、笔记和未写完的草稿。
@@ -23,10 +25,12 @@
 
 | 下载 | 怎么打开 | 数据在哪里 |
 | --- | --- | --- |
-| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0/NiumaMemo-v1.0-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
-| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0/NiumaMemo-v1.0-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
+| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
+| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.0.1/NiumaMemo-v1.0.1-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
 
-v1.0 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0)下载，可用同页的 `SHA256SUMS.txt` 核对文件。备份前先右键托盘图标选择「退出」，再复制整个 `Data` 目录。通过 Windows 设置卸载安装版会保留该目录。**便签、任务和备份为本地明文，请勿公开。**
+从 v1.0 更新前，请先从托盘退出并备份 `Data`。安装版直接运行新版 MSI，免安装版将压缩包中的文件解压到原目录，保留 `Data`。
+
+v1.0.1 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.0.1)下载，可用同页的 `SHA256SUMS.txt` 核对文件。备份前先右键托盘图标选择「退出」，再复制整个 `Data` 目录。通过 Windows 设置卸载安装版会保留该目录。**便签、任务和备份为本地明文，请勿公开。**
 
 ### 可选的 AI 识别
 
