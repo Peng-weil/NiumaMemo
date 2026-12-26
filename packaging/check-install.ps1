@@ -20,20 +20,24 @@ function Invoke-MsiCheck([string]$mode) {
 }
 $reference = Join-Path $env:RUNNER_TEMP 'NiumaPortable'
 Expand-Archive -LiteralPath (Join-Path $dist 'NiumaMemo-v1.0-Portable.zip') -DestinationPath $reference
+$names = @('LightNote.exe','LightNote.exe.config','LICENSE.txt')
 Invoke-MsiCheck 'i'
 $marker = Join-Path $folder 'Data\test-marker.txt'
 try {
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut.' }
     if (Test-Path -LiteralPath (Join-Path $folder 'Data')) { throw 'Unexpected pre-existing data.' }
-    foreach ($name in 'LightNote.exe','LightNote.exe.config') {
+    if (@(Get-ChildItem -LiteralPath $folder -Force).Count -ne $names.Count) { throw 'Unexpected MSI contents.' }
+    foreach ($name in $names) {
         if ((Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash -ne
             (Get-FileHash -LiteralPath (Join-Path $reference $name)).Hash) { throw "MSI mismatch: $name" }
     }
     $null = New-Item -ItemType Directory -Path (Split-Path $marker)
     [IO.File]::WriteAllText($marker, 'keep')
 } finally { Invoke-MsiCheck 'x' }
-if ((Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath (Join-Path $folder 'LightNote.exe')) -or
-    (Test-Path -LiteralPath (Join-Path $folder 'LightNote.exe.config')) -or [IO.File]::ReadAllText($marker) -ne 'keep') {
+foreach ($name in $names) {
+    if (Test-Path -LiteralPath (Join-Path $folder $name)) { throw "Uninstall left behind: $name" }
+}
+if ((Test-Path -LiteralPath $link) -or [IO.File]::ReadAllText($marker) -ne 'keep') {
     throw 'Uninstall verification failed.'
 }
 Write-Host 'MSI verified: files match, Start menu shortcut works through install/uninstall, data retained.'

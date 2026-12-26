@@ -19,8 +19,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - run: ./test.ps1
+      - name: Build, test and package without publishing
         shell: pwsh
+        run: ./packaging/package.ps1
+      - name: Check installation, packaged files and uninstall
+        shell: pwsh
+        run: ./packaging/check-install.ps1
 
   release:
     if: github.repository == 'Peng-weil/NiumaMemo' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.created || startsWith(github.event.head_commit.message, 'Release v1.0'))))
