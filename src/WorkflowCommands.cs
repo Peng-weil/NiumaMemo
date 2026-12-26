@@ -25,7 +25,7 @@ namespace LightNote
             var d = row.Draft;
             if (flow.Error != null) throw new ArgumentException(flow.Error);
             if (c == null)
-                return flow.Rule == null && InputWorkflow.MayNeedModel(d.Text) && AskForIntent(row);
+                return !flow.UnsupportedRepeat && flow.Rule == null && d.Repeat == null && InputWorkflow.MayNeedModel(d.Text) && AskForIntent(row);
             if (flow.AddsTask) return false;
             string original = d.Text;
             var day = owner.SelectedDay;

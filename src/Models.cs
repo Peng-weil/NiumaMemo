@@ -23,6 +23,7 @@ namespace LightNote
         [DataMember] public string Text = "";
         [DataMember(EmitDefaultValue = false)] public string DueOn;
         [DataMember(EmitDefaultValue = false)] public string Repeat;
+        [DataMember(EmitDefaultValue = false)] public string ScheduleFrom;
         [DataMember(EmitDefaultValue = false)] public string ProjectId;
         [DataMember(EmitDefaultValue = false)] public bool ProjectChosen;
         // A choice made after seeing a route only overrides that particular
@@ -101,10 +102,12 @@ namespace LightNote
                 draft.Text = draft.Text ?? "";
                 if (!MemoTag.Valid(draft.Tags)) throw new SerializationException("草稿标签格式有误。");
                 draft.Track();
-                if (draft.Repeat != "daily" && draft.Repeat != "weekdays") draft.Repeat = null;
+                if (!Planner.IsRepeat(draft.Repeat)) draft.Repeat = null;
                 DateTime due;
                 draft.DueOn = Planner.TryDate(draft.DueOn, DateTime.Today, out due) ? Planner.DateKey(due) : null;
                 if (draft.DueOn != null) draft.Repeat = null;
+                draft.ScheduleFrom = draft.Repeat != null && Planner.TryDate(draft.ScheduleFrom, DateTime.Today, out due)
+                    ? Planner.DateKey(due) : null;
             }
             if (Drafts.Count == 0) Drafts.Add(new TaskDraft());
             if (String.IsNullOrWhiteSpace(Theme)) Theme = "slate";
@@ -140,7 +143,7 @@ namespace LightNote
     [DataContract]
     public sealed partial class NoteStore
     {
-        public const int CurrentVersion = 12;
+        public const int CurrentVersion = 16;
         [DataMember(EmitDefaultValue = false)] internal ArchiveLink Archive;
         [DataMember(EmitDefaultValue = false)] public string LastNoteId;
         [DataMember] public int Version = CurrentVersion;
@@ -325,6 +328,28 @@ namespace LightNote
                 foreach (var task in store.PlannerTasks) MemoTag.Upgrade(task);
                 store.Version = 12;
             }
+            if (store.Version < 13)
+            {
+                // Version 12 silently discarded unknown repeat rules on reload.
+                string original = Path.Combine(directory, "notes.before-recurrence.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+            }
+            else if (store.Version == 13)
+            {
+                string original = Path.Combine(directory, "notes.before-custom-repeat.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+            }
+            else if (store.Version == 14)
+            {
+                string original = Path.Combine(directory, "notes.before-completion-repeat.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+            }
+            else if (store.Version == 15)
+            {
+                string original = Path.Combine(directory, "notes.before-actual-day.json");
+                if (!File.Exists(original)) File.Copy(FilePath, original, false);
+            }
+            store.Version = NoteStore.CurrentVersion;
             return store;
         }
         public void Save(NoteStore store)

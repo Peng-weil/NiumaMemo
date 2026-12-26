@@ -175,13 +175,24 @@ namespace LightNote
             row.Date = Ui.Button("", "设置截止日期 " + index, delegate { ChooseDate(row); });
             row.Repeat = Ui.Button("", "设置重复 " + index, delegate
             {
-                owner.PickRepeat(draft.Repeat, draft.DueOn != null, delegate(string rule)
+                var flow = Workflow(row);
+                string current = draft.Repeat ?? flow.Rule;
+                DateTime anchor;
+                if (!Planner.TryDate(draft.ScheduleFrom ?? draft.DueOn ?? flow.RuleFrom, ReferenceDay, out anchor)) anchor = ReferenceDay;
+                owner.PickRepeat(current, draft.DueOn != null, delegate(string rule)
                 {
+                    if (rule == current) return;
                     Cancel(row); row.Model = null;
+                    if (rule != null)
+                    {
+                        draft.ScheduleFrom = draft.ScheduleFrom ?? draft.DueOn ?? flow.RuleFrom;
+                        draft.DueOn = null;
+                    }
+                    else draft.ScheduleFrom = null;
+                    draft.NoAutoDate = rule == null && flow.Rule != null;
                     draft.Repeat = rule;
-                    if (rule != null) draft.DueOn = null;
                     ApplyAppearance(); controller.Changed();
-                }, row.Input);
+                }, row.Repeat, anchor: anchor);
             });
             foreach (Button b in new[] { row.ProjectButton, row.Date, row.Repeat })
             {
@@ -275,13 +286,6 @@ namespace LightNote
                 row.Date.Foreground = row.Repeat.Foreground = Ui.Brush(p.Muted);
                 row.Add.Background = Ui.Brush(p.Accent); row.Add.Content = Ui.Icon("plus", p.Paper);
                 row.Remove.Content = Ui.Glyph("close", p.Muted, 15);
-                DateTime date; bool hasDate = Planner.TryDate(row.Draft.DueOn, owner.SelectedDay, out date);
-                row.Date.Content = hasDate ? (object)WorkDates.Caption(date, owner.SelectedDay) : Ui.Glyph("calendar", p.Muted, 15);
-                row.Date.ToolTip = hasDate ? "截止日期 " + Planner.DateKey(date) : "设置截止日期";
-                row.Repeat.Content = row.Draft.Repeat == null ? (object)Ui.Glyph("repeat", p.Muted, 15) : WorkDates.RuleLabel(row.Draft.Repeat);
-                row.Repeat.ToolTip = row.Draft.Repeat == null ? "按天或工作日重复" : "修改重复方式";
-                row.Repeat.Visibility = hasDate ? Visibility.Collapsed : Visibility.Visible;
-                row.Date.Visibility = row.Draft.Repeat == null ? Visibility.Visible : Visibility.Collapsed;
                 UpdateRow(row);
             }
             RefreshRoutes();
@@ -389,7 +393,7 @@ namespace LightNote
             return new SubmittedTask {
                 Source = input, ReferenceDay = reference, Request = sameDay ? row.Pending : null,
                 Prepared = TaskRecognition.Prepare(input, reference, preview),
-                Automatic = d.Tags == null && preview == null && !d.PreviewAttempted && !input.SkipRecognition &&
+                Automatic = !flow.UnsupportedRepeat && d.Tags == null && preview == null && !d.PreviewAttempted && !input.SkipRecognition &&
                     input.Repeat == null && input.Text.Length <= 3000
             };
         }
@@ -409,7 +413,9 @@ namespace LightNote
                     if (selected.Count == 1 && StartCommand(row, flow)) return;
                     if (flow.Error != null) throw new ArgumentException(flow.Error);
                     if (!flow.AddsTask) throw new ArgumentException("请用这一行右侧的按钮单独执行指令");
-                    if (selected.Count > 1 && flow.Intent == null && !row.Draft.SkipRecognition &&
+                    if (flow.UnsupportedRepeat && rows.Count > 1)
+                        throw new ArgumentException("第 " + (rows.IndexOf(row) + 1) + " 行暂不支持这种周期，请手选重复方式或拆成多条");
+                    if (selected.Count > 1 && flow.Rule == null && row.Draft.Repeat == null && flow.Intent == null && !row.Draft.SkipRecognition &&
                         InputWorkflow.MayNeedModel(row.Draft.Text) && AskForIntent(row)) return;
                     if (flow.Proposed != null && !projects.Contains(flow.Proposed)) projects.Add(flow.Proposed);
                     if (flow.Project != null && !controller.Store.Projects.Contains(flow.Project) &&
@@ -437,7 +443,7 @@ namespace LightNote
             {
                 DraftRow row = selected[0];
                 Cancel(row); row.Model = null;
-                row.Draft.DueOn = null; row.Draft.Repeat = null; row.Draft.Tags = null;
+                row.Draft.DueOn = null; row.Draft.Repeat = null; row.Draft.ScheduleFrom = null; row.Draft.Tags = null;
                 row.Draft.NoAutoDate = row.Draft.SkipRecognition = row.Draft.PreviewAttempted = false;
                 row.Draft.ProjectId = null; row.Draft.ProjectChosen = false; row.Draft.OverrideForProject = null;
                 row.Input.Clear(); row.Input.IsUndoEnabled = false; row.Input.IsUndoEnabled = true;

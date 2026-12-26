@@ -156,6 +156,50 @@ namespace LightNote
             return result;
         }
 
+        static Dictionary<string, string> CheckIns(PlannerTask task, PlannerTask schedule, HashSet<string> days)
+        {
+            // A new rule keeps the history but must not let an old early
+            // completion close an unrelated occurrence of the new rule.
+            bool current = CompletionDate.SameSchedule(task, schedule.Repeat, schedule.ScheduleStart);
+            return days.ToDictionary(d => d, d => current ? Recurrence.PlannedDay(task, d) : d);
+        }
+
+        static Dictionary<string, string> MergeCheckIns(HashSet<string> days, Dictionary<string, string> before,
+            Dictionary<string, string> left, Dictionary<string, string> right, Func<string, string, string, bool> choose)
+        {
+            // Match by scheduled occurrence, not by the day someone recorded
+            // it. Two occurrences competing for the same actual day must also
+            // be resolved together. Ordinary unrelated ticks stay independent.
+            var all = before.Concat(left).Concat(right);
+            var byPlan = all.ToLookup(p => p.Value, p => p.Key);
+            var byActual = all.ToLookup(p => p.Key, p => p.Value);
+            var visited = new HashSet<string>();
+            var links = new Dictionary<string, string>();
+            foreach (string start in all.Where(p => p.Key != p.Value).Select(p => p.Value).Distinct().OrderBy(d => d, StringComparer.Ordinal))
+            {
+                if (!visited.Add(start)) continue;
+                var group = new List<string> { start };
+                for (int i = 0; i < group.Count; i++)
+                    foreach (var actual in byPlan[group[i]])
+                        foreach (var plan in byActual[actual])
+                            if (visited.Add(plan)) group.Add(plan);
+                var dates = group.SelectMany(plan => byPlan[plan]).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
+                Func<Dictionary<string, string>, string> describe = records => String.Join("\n",
+                    dates.Where(records.ContainsKey).Select(d => group.Count == 1 ? d : records[d] + " → " + d)
+                         .DefaultIfEmpty("未完成"));
+                string field = group.Count == 1 ? "原定 " + start + " 的实际完成日" : "打卡日期冲突（计划日 → 实际完成日）";
+                var selected = Pick(field, before, left, right, describe, describe, choose);
+                foreach (var actual in dates)
+                {
+                    string plan;
+                    if (!selected.TryGetValue(actual, out plan)) { days.Remove(actual); continue; }
+                    days.Add(actual);
+                    if (actual != plan) links.Add(actual, plan);
+                }
+            }
+            return links.Count == 0 ? null : links;
+        }
+
         static void CombineDays(PlannerTask result, PlannerTask basis, PlannerTask a, PlannerTask b,
                                 Func<string, string, string, bool> choose)
         {
@@ -168,6 +212,10 @@ namespace LightNote
             var days = new HashSet<string>(left);
             days.UnionWith(right);
             days.RemoveWhere(d => before.Contains(d) && (!left.Contains(d) || !right.Contains(d)));
+            result.CompletedFor = null;
+            if (result.Repeat != null && (basis.CompletedFor != null || a.CompletedFor != null || b.CompletedFor != null))
+                result.CompletedFor = MergeCheckIns(days, CheckIns(basis, result, before),
+                    CheckIns(a, result, left), CheckIns(b, result, right), choose);
             string active = null;
             if (result.Repeat == null)
             {

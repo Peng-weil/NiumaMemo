@@ -31,6 +31,9 @@ namespace LightNote
         // original creation date or earlier ticks on the calendar.
         [DataMember(EmitDefaultValue = false)] public string ScheduleFrom;
         [DataMember(EmitDefaultValue = false)] public List<string> CompletedDays;
+        // Sparse exceptions only. CompletedDays remains the actual history.
+        // Keys are actual days and values are the scheduled days they satisfied.
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string,string> CompletedFor;
         [DataMember(EmitDefaultValue = false)] public List<PlanStage> Stages;
         public bool HasStages { get { return Stages != null && Stages.Count > 0; } }
         public PlanStage NextStage { get { return HasStages ? Stages.FirstOrDefault(s => !s.Done) : null; } }
@@ -100,6 +103,20 @@ namespace LightNote
                 CompletedDays = CompletedDays.Where(key => DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)).Distinct().ToList();
                 if (CompletedDays.Count == 0) CompletedDays = null;
             }
+            if (CompletedFor != null)
+            {
+                if (Repeat == null || CompletedDays == null) CompletedFor = null;
+                else
+                {
+                    var actual = new HashSet<string>(CompletedDays);
+                    DateTime planned;
+                    foreach (var pair in CompletedFor.ToArray())
+                        if (!actual.Contains(pair.Key) || pair.Key == pair.Value ||
+                            !DateTime.TryParseExact(pair.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out planned))
+                            CompletedFor.Remove(pair.Key);
+                    if (CompletedFor.Count == 0) CompletedFor = null;
+                }
+            }
             // Backfill old plans waiting for the extra, manual final tick.
             if (!Done) RefreshStageCompletion();
             if (!Done) CompletedOn = null;
@@ -136,7 +153,8 @@ namespace LightNote
             }
             return false;
         }
-        public static bool IsRepeat(string repeat) { return repeat == "daily" || repeat == "weekdays"; }
+        public static bool IsRepeat(string repeat)
+        { return RepeatRule.Parse(repeat) != null; }
         static bool DoneOn(PlannerTask task, string key)
         {
             return (task.Done && task.CompletedOn == key) || (task.CompletedDays != null && task.CompletedDays.Contains(key));
@@ -144,8 +162,9 @@ namespace LightNote
         public static bool DoneOn(PlannerTask task, DateTime day) { return DoneOn(task, DateKey(day)); }
         public static bool IsPending(PlannerTask task, DateTime day)
         {
-            if (task.Done || String.IsNullOrWhiteSpace(task.Text) || day.Date < task.ScheduleStart) return false;
-            if (task.Repeat == "weekdays" && (day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday)) return false;
+            if (task.Done || String.IsNullOrWhiteSpace(task.Text)) return false;
+            if (task.Repeat != null) return Recurrence.IsPending(task, day);
+            if (day.Date < task.ScheduleStart) return false;
             return task.CompletedDays == null || !DoneOn(task, day);
         }
         public static List<PlannerTask> Daily(NoteStore store, DateTime day, string noteId = null)
@@ -159,8 +178,7 @@ namespace LightNote
         }
         public static string DueLabel(PlannerTask task, DateTime day)
         {
-            if (task.Repeat == "daily") return "每天";
-            if (task.Repeat == "weekdays") return "周一至周五";
+            if (task.Repeat != null) return WorkDates.RuleLabel(task.Repeat);
             if (!task.DueDate.HasValue) return task.ScheduleStart < day.Date ? "顺延 · " + FormatDate(task.ScheduleStart, "MM.dd") : "";
             DateTime due = task.DueDate.Value;
             if (task.MonthOnly) return "截止日期 " + TaskRecognition.MonthText(due);
@@ -175,6 +193,29 @@ namespace LightNote
         {
             if (task.CompletedDays == null) task.CompletedDays = new List<string>();
             if (!task.CompletedDays.Contains(key)) task.CompletedDays.Add(key);
+        }
+        static void ForgetOccurrence(PlannerTask task, string actual)
+        {
+            if (task.CompletedFor == null) return;
+            task.CompletedFor.Remove(actual);
+            if (task.CompletedFor.Count == 0) task.CompletedFor = null;
+        }
+        internal static void RecordActual(PlannerTask task, DateTime actual, DateTime planned)
+        {
+            var key = DateKey(actual);
+            if (!IsRepeat(task.Repeat))
+            {
+                task.Done = true;
+                task.CompletedOn = key;
+                return;
+            }
+            RecordDay(task, key);
+            if (actual.Date == planned.Date) ForgetOccurrence(task, key);
+            else
+            {
+                if (task.CompletedFor == null) task.CompletedFor = new Dictionary<string,string>();
+                task.CompletedFor[key] = DateKey(planned);
+            }
         }
         internal static void ArchiveCompletion(PlannerTask task)
         {
@@ -192,14 +233,12 @@ namespace LightNote
         {
             if (!CanToggleCompletion(task, done, day)) return;
             string key = DateKey(day);
-            if (done)
-            {
-                if (IsRepeat(task.Repeat)) RecordDay(task, key);
-                else { task.Done = true; task.CompletedOn = key; }
-            }
+            if (done) RecordActual(task, day, day);
             else
             {
-                if (task.CompletedDays != null) task.CompletedDays.Remove(key);
+                if (task.CompletedDays != null && task.CompletedDays.Remove(key) && task.CompletedDays.Count == 0)
+                    task.CompletedDays = null;
+                ForgetOccurrence(task, key);
                 if (task.CompletedOn == key) { task.Done = false; task.CompletedOn = null; }
             }
         }
@@ -219,7 +258,9 @@ namespace LightNote
         {
             string key = DateKey(day);
             return (noteId == null && store.Notes.Any(n => !n.Trashed && n.JournalDate == key)) || store.TasksFor(noteId).Any(t =>
-                Project.Matches(filter, t.ProjectId) && (t.CreatedOn == key || (!t.MonthOnly && t.DueOn == key) || DoneOn(t, key) ||
+                Project.Matches(filter, t.ProjectId) && ((t.Repeat == null && t.CreatedOn == key) ||
+                (!t.MonthOnly && t.DueOn == key) || DoneOn(t, key) ||
+                Recurrence.CalendarMarker(t, day) ||
                 (t.HasStages && t.Stages.Any(s => s.DueOn == key || s.CompletedOn == key))));
         }
     }

@@ -45,7 +45,7 @@ namespace LightNote
                 shortcut.Margin = new Thickness(6, 0, 0, 0);
                 Grid.SetColumn(shortcut, 2); line.Children.Add(shortcut);
             }
-            Button command = Ui.Button("", text, delegate { CloseOverlay(false); action(); });
+            Button command = Ui.Button("", text, delegate { CloseOverlay(items is RepeatChoices && reviewPlate != null); action(); });
             command.Content = line; command.ToolTip = tip;
             command.MinHeight = IsCompact ? 25 : 27; command.Padding = new Thickness(8, 1, 8, 1);
             command.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -180,28 +180,79 @@ namespace LightNote
             quickAction.ToolTip = tasks ? "设置总截止日，按阶段安排进度  ·  连按两次 Tab" : "在光标处插入可编辑的提纲  ·  连按两次 Tab";
         }
 
-        public void PickRepeat(string current, bool dated, Action<string> choose, IInputElement back)
+        sealed class RepeatChoices : StackPanel { }
+
+        public void PickRepeat(string current, bool dated, Action<string> choose, IInputElement back,
+            Action changeStart = null, DateTime? anchor = null, PlannerTask existing = null)
         {
-            var menu = CommandList();
+            var menu = new RepeatChoices { Margin = new Thickness(5) };
+            if (existing != null && AddCompletionCommand(menu, existing, back)) Divide(menu);
             if (dated)
             {
-                var hint = Ui.Text("重复后会取消原截止日期", 11, palette.Muted);
+                var hint = Ui.Text("改为重复后，不再单设截止日期", 11, palette.Muted);
                 hint.Margin = new Thickness(8, 4, 3, 5); menu.Children.Add(hint);
             }
-            foreach (string rule in new string[] { null, "daily", "weekdays" })
+            string[] presets = { null, "daily", "weekdays", "weekly", "monthly", "yearly" };
+            var parsed = RepeatRule.Parse(current);
+            bool after = parsed != null && parsed.AfterCompletion;
+            string frequency = after ? RepeatRule.Make(parsed.Unit, parsed.Interval) : current;
+            foreach (string rule in presets)
             {
                 Command(menu, "repeat", WorkDates.RuleLabel(rule), delegate
                 {
-                    choose(rule);
+                    choose(after && rule != null && rule != "weekdays" ? RepeatRule.Make(rule, 1, afterCompletion: true) : rule);
                     if (back != null) Keyboard.Focus(back);
-                }, null, null, false, rule == current);
+                }, after && rule == "weekdays" ? "选择工作日后将按固定星期执行" : null, null, false, rule == frequency);
             }
-            Flyout(menu, 166, Keyboard.FocusedElement as Button ?? back as FrameworkElement, back);
+            bool custom = !presets.Contains(frequency);
+            Command(menu, "filter", "自定义重复", delegate {
+                var start = anchor ?? selectedDay;
+                var editor = new RepeatEditor(palette, current, start, selectedDay, existing, delegate(string value) {
+                    CloseOverlay(true);
+                    choose(value);
+                }, delegate { CloseOverlay(true); });
+                ShowOverlay(editor, 338, back, editor.Interval);
+            }, "设置间隔、重复日或下次起算方式", custom ? WorkDates.ShortRule(frequency) : null, false, custom);
+            if (current != null && changeStart != null && anchor.HasValue)
+            {
+                Divide(menu);
+                if (parsed != null && parsed.Days.Length == 0)
+                    Command(menu, "repeat", after ? "改为按原计划算" : "改为按完成日算",
+                        delegate { choose(RepeatRule.Make(parsed.Unit, parsed.Interval, afterCompletion: !after)); },
+                        after ? "从原开始日期排期，完成得早晚不改变计划" : "到期未完成时保留在待办，勾选后再计算下次日期");
+                Command(menu, "calendar", "开始日期", changeStart, "调整重复任务的起始日期",
+                    Planner.FormatDate(anchor.Value, "yyyy.M.d"));
+            }
+            if (reviewEditor != null)
+            {
+                ShowOverlay(menu, 206, back);
+                openCommands = menu;
+            }
+            else Flyout(menu, 208, Keyboard.FocusedElement as Button ?? back as FrameworkElement, back);
+        }
+
+        bool AddCompletionCommand(StackPanel menu, PlannerTask task, IInputElement back)
+        {
+            var choice = CompletionDate.For(task, selectedDay, controller.Today);
+            if (choice == null) return false;
+            Command(menu, "calendar", choice.Original.HasValue ? "修改完成日期" : "选择完成日期",
+                delegate { PickCompletionDate(task, back); }, "补记或提前完成，按实际日期保存");
+            return true;
         }
 
         public void TaskMenu(PlannerTask task, Action edit, Action schedule, IInputElement back, Point? pointer = null)
         {
             var menu = CommandList();
+            if (AddCompletionCommand(menu, task, back) && task.Repeat != null && task.CompletedDays != null &&
+                !Planner.DoneOn(task, selectedDay))
+            {
+                var key = Planner.DateKey(selectedDay);
+                var last = task.CompletedDays.Where(d => String.CompareOrdinal(d, key) < 0).Max();
+                DateTime previous;
+                if (Planner.TryDate(last, selectedDay, out previous))
+                    Command(menu, "calendar", "修改上次完成日期", delegate { PickCompletionDate(task, back, previous); },
+                        "上次完成于 " + Planner.FormatDate(previous, "yyyy.M.d"));
+            }
             if (task.ClosedEarly && task.CompletedOn == Planner.DateKey(selectedDay))
                 Command(menu, "repeat", "重新打开任务", delegate { controller.Tasks.Complete(task, false, selectedDay); board.Reveal(task); }, "保留原有阶段进度");
             if (!task.HasStages || task.Done) Command(menu, "pencil", "编辑任务", edit, null, "F2");
@@ -214,8 +265,8 @@ namespace LightNote
             Command(menu, "tag", "编辑标签", delegate { EditTags(task, back); }, "添加、修改或隐藏时间标签和节点标签");
             if (!task.HasStages && !Planner.DoneOn(task, selectedDay) && task.Repeat == null)
                 Command(menu, "calendar", "截止日期", schedule);
-            if (!task.HasStages && task.ScheduleStart <= selectedDay && (!Planner.DoneOn(task, selectedDay) || task.Repeat != null))
-                Command(menu, "repeat", "重复", delegate { ChangeRepeat(task, back); }, null, WorkDates.RuleLabel(task.Repeat));
+            if (!task.HasStages && task.StartDate <= selectedDay && (!Planner.DoneOn(task, selectedDay) || task.Repeat != null))
+                Command(menu, "repeat", "重复", delegate { ChangeRepeat(task, back); }, WorkDates.RuleLabel(task.Repeat), WorkDates.ShortRule(task.Repeat));
             Divide(menu);
             Command(menu, "trash", "删除任务", delegate
             {

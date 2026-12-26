@@ -209,6 +209,7 @@ namespace LightNote
             store.ManualRecognitionOnly = false; controller.ModelsChanged();
             click("设置重复 1"); click(WorkDates.RuleLabel("daily"));
             enter("整理笔记");
+            confirm();
             var routine = store.PlannerTasks.Last();
             input().Text = "明天提交周报"; click("保留原文 1"); click("添加任务 1"); Drain();
             var ignored = store.PlannerTasks.Last();

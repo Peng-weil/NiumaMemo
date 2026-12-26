@@ -103,6 +103,13 @@ namespace LightNote
         public bool SaveFailed;
         internal bool Unsaved { get { return dirty; } }
         DateTime calendarDay = DateTime.Today;
+        internal DateTime Today { get { return calendarDay; } }
+        internal void RefreshToday(DateTime today)
+        {
+            if (calendarDay == today.Date) return;
+            calendarDay = today.Date;
+            foreach (NoteWindow window in windows.Values) window.DayChanged(calendarDay);
+        }
         internal DateTime SchedulingDay(DateTime selected) { return selected.Date < calendarDay ? calendarDay : selected.Date; }
         public Controller(Application app, NoteStore store, Persistence persistence, EventWaitHandle showSignal, bool withTray, DateTime? referenceDay = null)
         {
@@ -117,7 +124,7 @@ namespace LightNote
                 if (archiveOpen) return;
                 if (showSignal != null && showSignal.WaitOne(0)) PrimaryWindow();
                 if (dirty && (DateTime.UtcNow - changedAt).TotalMilliseconds > 550) Flush();
-                if (calendarDay != DateTime.Today) { calendarDay = DateTime.Today; foreach (NoteWindow window in windows.Values) window.DayChanged(calendarDay); }
+                RefreshToday(DateTime.Today);
             };
             if (withTray) CreateTray();
         }

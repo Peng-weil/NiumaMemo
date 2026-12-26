@@ -11,8 +11,8 @@ namespace LightNote
         internal Project Project;
         internal Project Proposed;
         internal Project Destination { get { return Project ?? Proposed; } }
-        internal string Error, Body, Rule, Caption, SuggestedName;
-        internal bool FromModel, ProjectOverridden;
+        internal string Error, Body, Rule, RuleFrom, Caption, SuggestedName;
+        internal bool FromModel, ProjectOverridden, UnsupportedRepeat;
         internal bool AddsTask { get { return Intent == null || Intent.Action == "add"; } }
         internal bool RoutesTask { get { return Intent != null && Intent.ProjectName != null &&
             (Intent.Action == "add" || Intent.Action == "plan"); } }
@@ -122,7 +122,7 @@ namespace LightNote
                 @".*(?:项目|分类|便签|笔记|待办|任务|改期|推迟|延期|提前|调整到|调到|移到|挪到|改到|改名|完成了|已完成|勾掉|打勾|划掉|分阶段|截止日|拆成|归到|归入)|^/|(?:已经做完了|已完成了|帮我打勾|帮我勾掉)[。！]?$");
         }
 
-        internal static InputWorkflow Read(TaskDraft draft, NoteStore store, TaskInsight model)
+        internal static InputWorkflow Read(TaskDraft draft, NoteStore store, TaskInsight model, DateTime? reference = null)
         {
             string text = (draft.Text ?? "").Trim();
             var result = new InputWorkflow { Body = text };
@@ -179,15 +179,18 @@ namespace LightNote
                     }
                     result.Caption = result.Describe();
                 }
-                if (result.AddsTask && result.Error == null && draft.Repeat == null && draft.DueOn == null && !draft.NoAutoDate)
+                if (result.AddsTask && result.Error == null && draft.DueOn == null && (!draft.NoAutoDate || draft.Repeat != null))
                 {
-                    var daily = Match(result.Body, @"^(每天|每个工作日|每工作日|周一至周五)(?:重复)?[，,：:\s]*(.+)$");
-                    if (daily.Success && !daily.Groups[2].Value.StartsWith("的"))
+                    string title;
+                    if (LocalTaskParser.TryRepeat(result.Body, (reference ?? DateTime.Today).Date, draft.Repeat,
+                        out title, out result.Rule, out result.RuleFrom, out result.UnsupportedRepeat))
                     {
-                        result.Rule = daily.Groups[1].Value == "每天" ? "daily" : "weekdays";
-                        result.Body = daily.Groups[2].Value;
-                        result.Caption = (result.Caption == null ? "" : result.Caption + " · ") + WorkDates.RuleLabel(result.Rule);
+                        result.Body = title;
+                        result.Caption = (result.Caption == null ? "" : result.Caption + " · ") + WorkDates.RuleLabel(draft.Repeat ?? result.Rule);
+                        string start = draft.ScheduleFrom ?? result.RuleFrom;
+                        if (start != null) result.Caption += " · " + start + " 起";
                     }
+                    if (draft.Repeat != null) result.UnsupportedRepeat = false;
                 }
             }
             catch (ArgumentException e) { result.Error = e.Message; }
@@ -221,12 +224,16 @@ namespace LightNote
 
         internal TaskDraft Source(TaskDraft d)
         {
-            return new TaskDraft {
-                CommitId = d.CommitId, Text = Body, DueOn = d.DueOn, NoAutoDate = d.NoAutoDate, Repeat = d.Repeat ?? Rule,
+            var source = new TaskDraft {
+                CommitId = d.CommitId, Text = Body, DueOn = d.DueOn, NoAutoDate = d.NoAutoDate || UnsupportedRepeat, Repeat = d.Repeat ?? Rule,
+                ScheduleFrom = d.Repeat == null ? RuleFrom : d.ScheduleFrom ?? RuleFrom,
                 SkipRecognition = d.SkipRecognition, ProjectId = Destination != null ? Destination.Id : RoutesTask ? null : d.ProjectId,
                 ProjectChosen = d.ProjectChosen || Intent != null, Tags = MemoTag.CopyOf(d.Tags),
                 OriginalText = Intent != null || Rule != null ? d.Text : null
             };
+            if (source.Repeat != null && !d.SkipRecognition && AddsTask && Error == null)
+                LocalTaskParser.RepeatTags(source, d.Text);
+            return source;
         }
     }
 }

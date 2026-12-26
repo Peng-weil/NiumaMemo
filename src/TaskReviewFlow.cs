@@ -19,6 +19,7 @@ namespace LightNote
             if (reviewEditor == null) return false;
             if (restoreFocus && reviewPlate != null)
             {
+                openCommands = null;
                 var focus = returnFocus;
                 overlay.Children.Clear();
                 overlay.Children.Add(reviewPlate);
@@ -55,14 +56,14 @@ namespace LightNote
         bool ReviewBeforeSubmit(DraftRow row, InputWorkflow flow, SubmittedTask item)
         {
             if (owner.OverlayOpen || row.Pending != null) return true;
-            if (item.Source.SkipRecognition || (item.Source.Repeat != null && flow.Intent == null)) return false;
+            if (item.Source.SkipRecognition) return false;
             if (item.Automatic && controller.AutomaticRecognition)
             {
                 Analyze(row);
                 return true;
             }
             var parsed = item.Prepared;
-            if (row.Model == null && !row.Draft.PreviewAttempted && flow.Intent == null &&
+            if (!flow.UnsupportedRepeat && parsed.Repeat == null && row.Model == null && !row.Draft.PreviewAttempted && flow.Intent == null &&
                 parsed.Text == row.Draft.Text.Trim() && parsed.DueOn == row.Draft.DueOn &&
                 (parsed.Insight == null || (!parsed.Insight.NeedsDate && MemoTag.Recognized(parsed.Insight).Count == 0)))
                 return false;
@@ -84,6 +85,8 @@ namespace LightNote
             var selectedDay = owner.SelectedDay;
             if (item.Prepared.Insight != null && item.Prepared.Insight.NeedsDate)
                 status = "日期需要核对，已保留原文";
+            if (flow.UnsupportedRepeat)
+                status = "暂不支持这种周期，未设重复。可手动选择或拆成多条。";
             owner.ReviewTask(row.Input, item.ReferenceDay, item.Prepared, pending, status,
                 delegate(TaskDraft result, Project chosen, Action close) {
                     if (!rows.Contains(row) || !owner.Note.Drafts.Contains(row.Draft) || row.Draft.Text != original ||

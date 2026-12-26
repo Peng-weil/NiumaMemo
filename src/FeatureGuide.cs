@@ -207,9 +207,9 @@ namespace LightNote
             steps.Add(new FeatureGuide.Step("添加任务",
                 rows.Count == 1 ? "写下任务，回车后核对识别结果。试试\n「新建一个设计项目，明天交初稿」。" :
                 "点右侧的加号添加这一条。\n按 Ctrl + Enter 可一次添加所有草稿。", r.Plate));
-            string how = r.Draft.Repeat != null ? "点重复方式可改为每天或工作日。\n取消重复后，可以选择截止日期。" :
-                r.Draft.DueOn != null ? "点项目名称分类，点日期修改截止日期。\n清除日期后，可以设为重复任务。" :
-                "点「项目」分类，点日历选截止日期。\n也能直接写「明天」。点双箭头设重复。";
+            string how = r.Draft.Repeat != null ? "点日历设置开始日期。选「自定义重复」\n可改间隔，也能勾选多个星期。" :
+                r.Draft.DueOn != null ? "点日期修改截止日期。改为重复任务时，\n这一天会用作开始日期。" :
+                "点「项目」分类，点双箭头设重复。\n也能写「每周一、周五核对账单」。";
             steps.Add(new FeatureGuide.Step("项目、日期和重复", how, r.ProjectButton, r.Date, r.Repeat));
         }
     }

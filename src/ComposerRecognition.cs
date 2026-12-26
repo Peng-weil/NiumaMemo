@@ -79,6 +79,24 @@ namespace LightNote
         void RefreshInsight(DraftRow row)
         { if (rows.Contains(row)) RefreshRoutes(); }
 
+        void ShowSchedule(DraftRow row, InputWorkflow flow, Palette p)
+        {
+            string repeat = row.Draft.Repeat ?? flow.Rule;
+            string first = row.Draft.ScheduleFrom ?? flow.RuleFrom;
+            DateTime date;
+            bool dated = Planner.TryDate(row.Draft.DueOn, owner.SelectedDay, out date);
+            row.Date.Content = dated ? (object)TaskRecognition.DateText(date, owner.SelectedDay, false) : Ui.Glyph("calendar", p.Muted, 15);
+            row.Date.ToolTip = repeat != null ? "开始日期 " + (first ?? Planner.DateKey(ReferenceDay)) :
+                dated ? "截止日期 " + row.Draft.DueOn : "设置截止日期";
+            row.Repeat.Content = repeat == null ? (object)Ui.Glyph("repeat", p.Muted, 15) :
+                WorkDates.ShortRule(repeat);
+            row.Repeat.ToolTip = repeat == null ? "设置重复 · 可自定义间隔或一周多天" :
+                WorkDates.RuleLabel(repeat) + " · 修改重复方式";
+            row.Date.Foreground = Ui.Brush(repeat != null || dated ? p.Accent : p.Muted);
+            row.Repeat.Foreground = Ui.Brush(repeat != null ? p.Accent : p.Muted);
+            System.Windows.Automation.AutomationProperties.SetHelpText(row.Date, row.Date.ToolTip.ToString());
+        }
+
         void RefreshInsight(DraftRow row, InputWorkflow flow)
         {
             if (row.ReferenceDay != ReferenceDay)
@@ -91,12 +109,14 @@ namespace LightNote
                 TaskRecognition.Prepare(flow.Source(d), ReferenceDay, row.Model).Insight : null;
             bool configured = controller.Models != null && controller.Models.Configured;
             var p = Palette.Get(owner.Note.Theme);
-            row.Add.ToolTip = d.Repeat == null && configured && controller.AutomaticRecognition && !d.SkipRecognition && d.Tags == null &&
+            ShowSchedule(row, flow, p);
+            string repeat = d.Repeat ?? flow.Rule;
+            row.Add.ToolTip = !flow.UnsupportedRepeat && repeat == null && configured && controller.AutomaticRecognition && !d.SkipRecognition && d.Tags == null &&
                 !d.PreviewAttempted && d.Text.Length <= 3000 ?
                 (rows.Count == 1 ? "识别后确认添加 · Enter" : "只添加这一条并自动识别") :
                 (rows.Count == 1 ? "添加任务 · Enter" : "只添加这一条");
             row.Analyze.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
-            row.Analyze.IsEnabled = configured && d.Repeat == null && !String.IsNullOrWhiteSpace(d.Text) && d.Text.Length <= 3000;
+            row.Analyze.IsEnabled = row.Pending != null || (configured && !flow.UnsupportedRepeat && repeat == null && !String.IsNullOrWhiteSpace(d.Text) && d.Text.Length <= 3000);
             bool waiting = rows.Count == 1 && row.Pending != null;
             row.Add.IsEnabled = !waiting && !String.IsNullOrWhiteSpace(d.Text);
             row.Analyze.Content = waiting ? "跳过" : row.Pending != null ? "取消" : row.Model != null ? "AI ✓" : "AI";
@@ -107,13 +127,24 @@ namespace LightNote
             row.Analyze.ToolTip = !configured ? null : waiting ? "停止等待 AI，直接核对本地结果" :
                 row.Pending != null ? "正在识别，点击取消" :
                 row.Model != null ? "已识别，点击改用本地结果，添加时不再发送" :
-                d.Repeat != null ? "重复任务使用手动设置" : String.IsNullOrWhiteSpace(d.Text) ?
+                flow.UnsupportedRepeat ? "请手选重复方式或拆成多条" :
+                repeat != null ? "循环已在本机识别，回车可修改重复方式和开始日期" : String.IsNullOrWhiteSpace(d.Text) ?
                 (controller.AutomaticRecognition ? "回车自动识别，核对后添加" : "输入后点击 AI 识别") :
                 d.Text.Length > 3000 ? "AI 一次最多识别 3000 字" :
                 (controller.AutomaticRecognition && !d.PreviewAttempted && !d.SkipRecognition && d.Tags == null ?
                     "点击或回车识别，核对后添加" : "点击识别本条任务") +
                     " · 仅发送本条和日期给" + ModelClient.Providers[controller.Models.Provider];
             string action = flow.Error ?? flow.Caption;
+            if (flow.UnsupportedRepeat) action = "暂不支持这种周期，可手选或拆成多条";
+            if (repeat != null && flow.AddsTask && flow.Error == null && !String.IsNullOrWhiteSpace(d.Text))
+            {
+                DateTime start;
+                if (!Planner.TryDate(d.ScheduleFrom ?? flow.RuleFrom, ReferenceDay, out start)) start = ReferenceDay;
+                DateTime? next = Recurrence.Next(repeat, start, start);
+                string route = flow.Intent == null ? null : flow.Describe();
+                action = (String.IsNullOrEmpty(route) ? "" : route + " · ") + WorkDates.RuleLabel(repeat) +
+                    (next.HasValue ? " · 首次 " + TaskRecognition.DateText(next.Value, ReferenceDay, true) : " · 请核对开始日期");
+            }
             if (waiting) action = "AI 正在识别…";
             else if (action == null && flow.Intent == null && !d.SkipRecognition && InputWorkflow.MayNeedModel(d.Text) &&
                 (row.Pending != null || (controller.AutomaticRecognition && !d.PreviewAttempted && d.Repeat == null)))
@@ -164,6 +195,22 @@ namespace LightNote
         {
             var draft = row.Draft;
             DateTime initial;
+            var flow = Workflow(row);
+            string repeat = draft.Repeat ?? flow.Rule;
+            if (repeat != null)
+            {
+                if (!Planner.TryDate(draft.ScheduleFrom ?? flow.RuleFrom, ReferenceDay, out initial)) initial = ReferenceDay;
+                owner.PickDate(initial, false, "开始日期", delegate(DateTime? value) {
+                    if (!value.HasValue) return;
+                    if (value.Value < owner.SelectedDay) { owner.Notice("开始日期不能早于当前便签日期"); return; }
+                    Cancel(row); row.Model = null;
+                    draft.ScheduleFrom = Planner.DateKey(value.Value);
+                    draft.Repeat = repeat;
+                    draft.DueOn = null; draft.NoAutoDate = false;
+                    ApplyAppearance(); controller.Changed();
+                }, row.Input, scheduleStart: true);
+                return;
+            }
             string key = draft.DueOn ?? (row.Preview == null ? null : row.Preview.DueOn);
             bool hasDate = Planner.TryDate(key, owner.SelectedDay, out initial);
             owner.PickDate(hasDate ? initial : owner.SelectedDay, true, "截止日期", delegate(DateTime? value)
@@ -171,7 +218,7 @@ namespace LightNote
                 Cancel(row);
                 draft.DueOn = value.HasValue ? Planner.DateKey(value.Value) : null;
                 draft.NoAutoDate = !value.HasValue && !String.IsNullOrWhiteSpace(draft.Text);
-                if (value.HasValue) draft.Repeat = null;
+                if (value.HasValue) { draft.Repeat = null; draft.ScheduleFrom = null; }
                 ApplyAppearance(); controller.Changed();
             }, row.Input, hasDate && (row.Preview == null || !row.Preview.MonthOnly));
         }
@@ -209,6 +256,7 @@ namespace LightNote
             if (controller.Models == null || !controller.Models.Configured || row.Draft.Repeat != null) return;
             string text = row.Draft.Text;
             var local = Workflow(row);
+            if (local.UnsupportedRepeat || local.Rule != null) return;
             string query = local.Intent != null && local.AddsTask && local.Error == null ? local.Body : text;
             DateTime day = ReferenceDay;
             var request = new RecognitionRequest();

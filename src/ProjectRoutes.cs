@@ -16,7 +16,7 @@ namespace LightNote
             NoteStore catalog = null;
             foreach (var row in rows)
             {
-                var flow = InputWorkflow.Read(row.Draft, store, row.ReferenceDay == reference ? row.Model : null);
+                var flow = InputWorkflow.Read(row.Draft, store, row.ReferenceDay == reference ? row.Model : null, reference);
                 routes.Add(row, flow);
                 if (flow.Error != null || !flow.CreatesProject) continue;
                 if (!flow.AddsTask || rows.Count == 1)
@@ -40,7 +40,7 @@ namespace LightNote
                 {
                     var original = routes[row];
                     if (original.CreatesProject || original.Project != null || original.ProjectOverridden) continue;
-                    var flow = InputWorkflow.Read(row.Draft, catalog, row.ReferenceDay == reference ? row.Model : null);
+                    var flow = InputWorkflow.Read(row.Draft, catalog, row.ReferenceDay == reference ? row.Model : null, reference);
                     if (flow.RoutesTask && flow.Project != null && !store.Projects.Contains(flow.Project))
                         routes[row] = flow;
                 }
@@ -50,13 +50,13 @@ namespace LightNote
         InputWorkflow Workflow(DraftRow row)
         {
             InputWorkflow flow;
-            return Routes().TryGetValue(row, out flow) ? flow : InputWorkflow.Read(row.Draft, controller.Store, null);
+            return Routes().TryGetValue(row, out flow) ? flow : InputWorkflow.Read(row.Draft, controller.Store, null, ReferenceDay);
         }
 
         internal InputWorkflow CurrentWorkflow(TaskDraft draft)
         {
             var row = rows.FirstOrDefault(r => r.Draft == draft);
-            return row != null ? Workflow(row) : InputWorkflow.Read(draft, controller.Store, null);
+            return row != null ? Workflow(row) : InputWorkflow.Read(draft, controller.Store, null, ReferenceDay);
         }
 
         void RefreshRoutes()

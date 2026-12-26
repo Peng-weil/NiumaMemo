@@ -16,16 +16,19 @@ namespace LightNote
         readonly NoteStore store;
         readonly Note owner;
         readonly Palette colors;
-        readonly bool deadline;
+        readonly bool deadline, startMode, completion;
+        readonly Func<DateTime, string> completionError, completionPreview;
         readonly DateTime reference;
         readonly Action<DateTime?> choose;
         readonly Grid dates = new Grid();
-        readonly Button monthLabel, previous, next;
+        readonly Button monthLabel, previous, next, apply;
         readonly TextBox typed;
         readonly TextBlock status, placeholder;
         readonly Border input;
         DateTime month;
-        DateTime? selected;
+        DateTime? selected, focusedDate;
+        string entryMessage;
+        bool entryError;
         static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
         public CalendarPanel(NoteStore store, Palette colors, DateTime initial, string title, bool canClear,
@@ -34,17 +37,25 @@ namespace LightNote
 
         public CalendarPanel(NoteStore store, Palette colors, DateTime initial, string title, bool canClear,
                              Action<DateTime?> choose, Action close, bool hasSelection, Note owner = null,
-                             DateTime? schedulingDay = null)
+                             DateTime? schedulingDay = null, bool scheduleStart = false, DateTime? completionToday = null,
+                             Func<DateTime, string> completionError = null, Func<DateTime, string> completionPreview = null)
         {
             this.store = store;
             this.owner = owner;
             this.colors = colors;
             this.choose = choose;
-            deadline = canClear;
+            completion = completionToday.HasValue;
+            this.completionError = completionError;
+            this.completionPreview = completionPreview;
+            if (completion) canClear = false;
+            deadline = !completion && (canClear || scheduleStart);
+            startMode = scheduleStart;
             // Use the same day as task recognition for shortcuts, preview and
             // submit. The top-level calendar always navigates from real today.
-            reference = deadline && schedulingDay.HasValue ? schedulingDay.Value.Date : DateTime.Today;
-            bool relative = reference != DateTime.Today;
+            reference = completion ? completionToday.Value.Date :
+                deadline && schedulingDay.HasValue ? schedulingDay.Value.Date : DateTime.Today;
+            if (completion && initial.Date > reference) initial = reference;
+            bool relative = !completion && reference != DateTime.Today;
             selected = hasSelection ? initial.Date : (DateTime?)null;
             // A month-only deadline opens that month without selecting a day.
             month = FirstOfMonth(initial);
@@ -58,6 +69,15 @@ namespace LightNote
             TextBlock name = Ui.Text(title, 14, colors.Ink);
             name.FontWeight = FontWeights.SemiBold;
             header.Children.Add(name);
+            if (completion)
+            {
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.ToolTip = title;
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var hint = Ui.Text("点选日期即保存", 11, colors.Muted);
+                hint.Margin = new Thickness(4, 0, 5, 0);
+                Add(header, hint, 0, 1);
+            }
             if (relative)
             {
                 var basis = Ui.Text("按 " + Planner.FormatDate(reference, "yyyy.M.d") + " 计算", 11, colors.Muted);
@@ -66,14 +86,14 @@ namespace LightNote
                 basis.ToolTip = "相对日期和未写年份的月日从所选任务日算起";
                 header.Children.Add(basis);
             }
-            Add(header, Ui.IconButton("close", "关闭日期选择", colors.Muted, close), 0, 1);
+            Add(header, Ui.IconButton("close", "关闭日期选择", colors.Muted, close), 0, header.ColumnDefinitions.Count - 1);
             Children.Add(header);
 
-            Grid shortcuts = Columns(deadline ? 4 : 3);
+            Grid shortcuts = Columns(canClear ? 4 : 3);
             AddShortcut(shortcuts, 0, relative ? "当天" : "今天", "今天");
-            AddShortcut(shortcuts, 1, relative ? "次日" : "明天", "明天");
-            AddShortcut(shortcuts, 2, "下周一", "下周一");
-            if (deadline) AddShortcut(shortcuts, 3, "无截止", null);
+            AddShortcut(shortcuts, 1, completion ? "昨天" : relative ? "次日" : "明天", completion ? "昨天" : "明天");
+            AddShortcut(shortcuts, 2, completion ? "前天" : "下周一", completion ? "前天" : "下周一");
+            if (canClear) AddShortcut(shortcuts, 3, "无截止", null);
             Add(this, shortcuts, 1, 0);
 
             Grid navigation = new Grid();
@@ -82,7 +102,7 @@ namespace LightNote
             previous = FlatButton("‹", "上个月", delegate { MoveMonth(-1); });
             next = FlatButton("›", "下个月", delegate { MoveMonth(1); });
             previous.FontSize = next.FontSize = 19;
-            monthLabel = FlatButton("", "回到本月", delegate { month = FirstOfMonth(DateTime.Today); Refresh(); });
+            monthLabel = FlatButton("", "回到本月", delegate { month = FirstOfMonth(completion ? reference : DateTime.Today); Refresh(); });
             monthLabel.FontWeight = FontWeights.SemiBold;
             monthLabel.FontSize = 13;
             Add(navigation, previous, 0, 0);
@@ -115,20 +135,26 @@ namespace LightNote
             Grid field = new Grid();
             typed = Ui.Input("输入日期", selected.HasValue ? Planner.DateKey(selected.Value) : "", 13, colors.Ink);
             typed.MaxLength = 24;
-            typed.ToolTip = deadline ? "输入 12.10 选下一次 12 月 10 日，也可输入完整年月日" : "输入日期，如 12.10 或 2026-12-10";
-            placeholder = Ui.Text("输入日期，如 12.10", 12, colors.Muted);
+            typed.ToolTip = completion ? "可输入昨天、前天或完整日期。只写月日时取今天或最近一次过去的日期" :
+                deadline ? "输入 12.10 选下一次 12 月 10 日，也可输入完整年月日" : "输入日期，如 12.10 或 2026-12-10";
+            placeholder = Ui.Text(completion ? "昨天、12.10 或完整日期" : "输入日期，如 12.10", 12, colors.Muted);
             placeholder.IsHitTestVisible = false;
             field.Children.Add(typed);
             field.Children.Add(placeholder);
             input.Child = field;
             entry.Children.Add(input);
-            Button apply = FlatButton("确定", "确认输入的日期", ApplyInput);
+            apply = FlatButton("确定", "确认输入的日期", ApplyInput);
             apply.Background = Ui.Brush(colors.Accent);
             apply.Foreground = Ui.Brush(colors.Paper);
             Add(entry, apply, 0, 1);
             Add(this, entry, 5, 0);
             status = Ui.Text("", 11, colors.Muted);
             status.Margin = new Thickness(3, 0, 0, 0);
+            if (completion)
+            {
+                AutomationProperties.SetAutomationId(status, "CompletionPreview");
+                status.TextTrimming = TextTrimming.CharacterEllipsis;
+            }
             Add(this, status, 6, 0);
 
             typed.TextChanged += delegate { UpdateInput(true); };
@@ -136,7 +162,7 @@ namespace LightNote
             typed.LostKeyboardFocus += delegate { input.BorderBrush = Ui.Brush(colors.Line); };
             typed.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.Key == Key.Enter) { e.Handled = true; ApplyInput(); }
+                if (e.Key == Key.Enter) { e.Handled = true; if (!completion || !e.IsRepeat) ApplyInput(); }
                 else if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None)
                 {
                     e.Handled = true;
@@ -203,14 +229,76 @@ namespace LightNote
         void AddShortcut(Grid parent, int column, string name, string expression)
         {
             DateTime date;
-            bool valid = TryInput(expression, reference, deadline, out date);
+            bool valid = TryInput(expression, reference, deadline, completion, out date);
             string tip = valid ? name + " · " + Planner.DateKey(date) : expression == null ? "清除截止日期" : "超出日期范围";
-            Button shortcut = FlatButton(name, tip, delegate { choose(valid ? date : (DateTime?)null); });
+            Button shortcut = FlatButton(name, tip, delegate {
+                if (valid) SelectDate(date);
+                else if (expression == null) choose(null);
+            });
             shortcut.IsEnabled = valid || expression == null;
+            if (completion && valid) BindCompletion(shortcut, date);
             shortcut.Margin = new Thickness(column == 0 ? 0 : 3, 3, column == parent.ColumnDefinitions.Count - 1 ? 0 : 3, 3);
             shortcut.Background = Ui.Brush(colors.Line);
             shortcut.Foreground = Ui.Brush(valid ? colors.Accent : colors.Ink);
             Add(parent, shortcut, 0, column);
+        }
+
+        string CompletionError(DateTime date)
+        {
+            if (date > reference) return "完成日期不能晚于今天";
+            string error = completionError == null ? null : completionError(date);
+            return error != null && String.IsNullOrWhiteSpace(error) ? "这一天不能记录完成" : error;
+        }
+
+        void SelectDate(DateTime date)
+        {
+            if (completion)
+            {
+                // Recheck on activation, including Enter, in case the task changed
+                // since the calendar was opened.
+                string error = CompletionError(date);
+                if (error != null) { ShowStatus(error, true); return; }
+            }
+            choose(date);
+        }
+
+        void BindCompletion(Button button, DateTime date)
+        {
+            string error = CompletionError(date);
+            if (error != null)
+            {
+                button.IsEnabled = false;
+                button.ToolTip = error;
+                ToolTipService.SetShowOnDisabled(button, true);
+                AutomationProperties.SetHelpText(button, error);
+            }
+            button.MouseEnter += delegate { PreviewDate(date); };
+            button.MouseLeave += delegate {
+                if (focusedDate.HasValue) PreviewDate(focusedDate.Value);
+                else ShowStatus(entryMessage, entryError);
+            };
+            button.GotKeyboardFocus += delegate { focusedDate = date; PreviewDate(date); };
+            button.LostKeyboardFocus += delegate { focusedDate = null; ShowStatus(entryMessage, entryError); };
+        }
+
+        string CompletionText(DateTime date)
+        {
+            string detail = completionPreview == null ? null : completionPreview(date);
+            return String.IsNullOrWhiteSpace(detail) ? date.ToString("yyyy年M月d日 dddd", Chinese) :
+                Planner.FormatDate(date, "yyyy.M.d") + "  ·  " + detail;
+        }
+
+        void PreviewDate(DateTime date)
+        {
+            string error = CompletionError(date);
+            ShowStatus(error ?? CompletionText(date), error != null);
+        }
+
+        void ShowStatus(string text, bool invalid)
+        {
+            status.Text = text;
+            status.ToolTip = text;
+            status.Foreground = Ui.Brush(invalid ? colors.Key == "dark" ? "#FFA399" : "#A43D33" : colors.Muted);
         }
 
         static DateTime FirstOfMonth(DateTime value) { return new DateTime(value.Year, value.Month, 1); }
@@ -225,10 +313,10 @@ namespace LightNote
         void Refresh()
         {
             previous.IsEnabled = month != DateTime.MinValue;
-            next.IsEnabled = month != FirstOfMonth(DateTime.MaxValue);
+            next.IsEnabled = month < FirstOfMonth(completion ? reference : DateTime.MaxValue);
             monthLabel.Content = month.ToString("yyyy年 M月", Chinese);
             dates.Children.Clear();
-            DateTime today = DateTime.Today;
+            DateTime today = completion ? reference : DateTime.Today;
             int padding = ((int)month.DayOfWeek + 6) % 7;
             DateTime first = month.AddDays(-padding);
             int count = Math.Min(42, (DateTime.MaxValue.Date - first).Days + 1);
@@ -237,10 +325,11 @@ namespace LightNote
                 DateTime date = first.AddDays(i);
                 bool picked = date == selected;
                 bool isToday = date == today;
-                bool marked = !deadline && Planner.HasDayMarker(store, date, owner == null ? null : owner.Id,
+                bool marked = !deadline && !completion && Planner.HasDayMarker(store, date, owner == null ? null : owner.Id,
                     owner == null ? null : owner.ProjectFilter);
                 string tip = Planner.DateKey(date) + (isToday ? " 今天" : "") + (picked ? " 已选" : "") + (marked ? " 有记录" : "");
-                Button day = FlatButton("", tip, delegate { choose(date); });
+                Button day = FlatButton("", tip, delegate { SelectDate(date); });
+                if (completion) BindCompletion(day, date);
                 day.Tag = date;
                 day.Margin = new Thickness(3, 1, 3, 1);
                 if (picked) day.Background = Ui.Brush(colors.Accent);
@@ -269,8 +358,21 @@ namespace LightNote
             }
         }
 
-        void FocusDay(DateTime date)
+        void FocusDay(DateTime date, int direction = 1)
         {
+            if (completion)
+            {
+                if (date > reference) date = reference;
+                // Walk past disabled days without navigating to an empty month
+                // or dropping keyboard focus off the calendar.
+                DateTime targetMonth = FirstOfMonth(date);
+                while (CompletionError(date) != null)
+                {
+                    if ((direction < 0 && date == targetMonth) ||
+                        (direction > 0 && (date == reference || date.Day == DateTime.DaysInMonth(date.Year, date.Month)))) return;
+                    date = date.AddDays(direction);
+                }
+            }
             if (FirstOfMonth(date) != month) { month = FirstOfMonth(date); Refresh(); }
             foreach (Button button in dates.Children)
                 if ((DateTime)button.Tag == date) { button.Focus(); break; }
@@ -288,7 +390,7 @@ namespace LightNote
                 case Key.Right: step = 1; break;
                 case Key.Up: step = -7; break;
                 case Key.Down: step = 7; break;
-                case Key.Home: step = 0; date = DateTime.Today; break;
+                case Key.Home: step = 0; date = completion ? reference : DateTime.Today; break;
                 case Key.PageUp: case Key.PageDown:
                     int delta = e.Key == Key.PageUp ? -1 : 1;
                     if ((delta < 0 && FirstOfMonth(date) == DateTime.MinValue) ||
@@ -300,7 +402,7 @@ namespace LightNote
             }
             e.Handled = true;
             if ((date - DateTime.MinValue).Days + step >= 0 && (DateTime.MaxValue - date).Days >= step)
-                FocusDay(date.AddDays(step));
+                FocusDay(date.AddDays(step), step < 0 || e.Key == Key.PageUp || e.Key == Key.Home ? -1 : 1);
         }
 
         void UpdateInput(bool edited)
@@ -311,6 +413,22 @@ namespace LightNote
             input.BorderBrush = Ui.Brush(typed.IsKeyboardFocused ? colors.Accent : colors.Line);
             status.Foreground = Ui.Brush(colors.Muted);
             DateTime date;
+            if (completion)
+            {
+                bool parsed = TryInput(typed.Text, reference, false, true, out date);
+                bool blank = String.IsNullOrWhiteSpace(typed.Text);
+                string error = parsed ? CompletionError(date) : blank ? "可输入昨天、前天、月日或完整年月日" :
+                    "请填写有效日期，如昨天、12.10 或完整年月日";
+                selected = error == null ? date : (DateTime?)null;
+                apply.IsEnabled = selected.HasValue;
+                if (edited && selected.HasValue) month = FirstOfMonth(date);
+                entryMessage = error ?? CompletionText(date);
+                entryError = !blank && error != null;
+                ShowStatus(entryMessage, entryError);
+                AutomationProperties.SetHelpText(typed, entryMessage);
+                if (!edited || selected != oldSelection) Refresh();
+                return;
+            }
             if (TryInput(typed.Text, reference, deadline, out date))
             {
                 selected = date;
@@ -318,7 +436,7 @@ namespace LightNote
                 status.Text = (date == DateTime.Today ? "今天 · " : "") + date.ToString("yyyy年M月d日 dddd", Chinese);
                 if (deadline && date < reference)
                 {
-                    status.Text += date < DateTime.Today ? " · 已过期" : " · 早于所选日期";
+                    status.Text += !startMode && date < DateTime.Today ? " · 已过期" : " · 早于所选日期";
                     status.Foreground = Ui.Brush(colors.Key == "dark" ? "#EBAD94" : "#A54D3D");
                 }
             }
@@ -334,11 +452,17 @@ namespace LightNote
         void ApplyInput()
         {
             DateTime date;
-            if (TryInput(typed.Text, reference, deadline, out date)) { choose(date); return; }
+            if (TryInput(typed.Text, reference, deadline, completion, out date)) { SelectDate(date); return; }
             typed.Focus();
             typed.SelectAll();
             status.Text = "日期无效，请填写月日或完整年月日";
             status.Foreground = input.BorderBrush = Ui.Brush(colors.Key == "dark" ? "#EBAD94" : "#A54D3D");
+            if (completion)
+            {
+                entryMessage = status.Text;
+                entryError = true;
+                ShowStatus(entryMessage, entryError);
+            }
             AutomationProperties.SetHelpText(typed, status.Text);
         }
 
@@ -347,12 +471,24 @@ namespace LightNote
 
         public static bool TryInput(string text, DateTime today, bool deadline, out DateTime result)
         {
+            return TryInput(text, today, deadline, false, out result);
+        }
+
+        static bool TryInput(string text, DateTime today, bool deadline, bool completion, out DateTime result)
+        {
             result = today.Date;
             if (String.IsNullOrWhiteSpace(text)) return false;
             try { text = text.Trim().Normalize(NormalizationForm.FormKC).Replace('。', '.'); }
             catch (ArgumentException) { return false; }
             if (deadline && text == "当天") text = "今天";
             if (deadline && text == "次日") text = "明天";
+            if (completion && (text == "昨天" || text == "前天"))
+            {
+                int offset = text == "昨天" ? 1 : 2;
+                if (today.Date < DateTime.MinValue.AddDays(offset)) return false;
+                result = today.Date.AddDays(-offset);
+                return true;
+            }
             if (text == "下周一")
             {
                 if (today.Date > DateTime.MaxValue.Date.AddDays(-DaysToMonday(today))) return false;
@@ -368,12 +504,15 @@ namespace LightNote
             int day = Int32.Parse(parts.Groups[2].Value, CultureInfo.InvariantCulture);
             if (monthNumber < 1 || monthNumber > 12 || day < 1) return false;
             // A leap day can be eight years away when the intervening century is not a leap year.
-            int end = deadline ? Math.Min(today.Year + 8, 9999) : today.Year;
-            for (int year = today.Year; year <= end; year++)
+            int depth = completion || deadline ? 8 : 0;
+            for (int i = 0; i <= depth; i++)
             {
+                int year = today.Year + (completion ? -i : i);
+                if (year < 1 || year > 9999) break;
                 if (day > DateTime.DaysInMonth(year, monthNumber)) continue;
                 DateTime candidate = new DateTime(year, monthNumber, day);
-                if (!deadline || candidate >= today.Date) { result = candidate; return true; }
+                if (completion ? candidate <= today.Date : !deadline || candidate >= today.Date)
+                { result = candidate; return true; }
             }
             return false;
         }

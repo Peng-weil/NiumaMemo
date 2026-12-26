@@ -111,6 +111,12 @@ namespace LightNote
                 NoteUndoTests.Run(check);
                 NoteLookupTests.Run(check);
                 RoutineTests.Run(check);
+                RecurrenceTests.Run(check);
+                RecurrenceTests.Archive(root, check);
+                ActualDayTests.Run(check);
+                ActualDayArchiveTests.Run(root, check);
+                CompletionCalendarTests.Run(check);
+                RepeatParserTests.Run(check);
                 QuickNoteTests.Run(check);
                 WorkflowTests.Run(root, check);
                 ProjectTests.Run(root, check);
@@ -118,6 +124,10 @@ namespace LightNote
                 ProjectLifecycleTests.Run(check);
                 ProjectRoutingTests.Run(root, check);
                 TaskReviewTests.Run(root, check);
+                ReviewRepeatTests.Run(root, check);
+                RepeatFlowTests.Run(root, check);
+                CustomRepeatFlowTests.Run(root, check);
+                CompletionDateFlowTests.Run(root, check);
                 ProjectPlanTests.Run(root, check);
                 TagEditorTests.Run(check);
                 TagWorkflowTests.Run(root, check);

@@ -162,9 +162,10 @@ namespace LightNote
             sections.Add(WorkGroup.Daily, new Section("今日待办", "未设置截止日期的任务会自动顺延，重复任务按日勾选", false));
             sections.Add(WorkGroup.Soon, new Section("近期截止", "已逾期、7 天内截止，或只指定了本月的任务及阶段", false));
             sections.Add(WorkGroup.Later, new Section("长期任务", "任务或当前阶段在 7 天以后截止，到期前自动移入近期", false));
+            sections.Add(WorkGroup.Upcoming, new Section("下次重复", "不计入当天待办。点日期查看那一天，点双箭头可提前完成或修改安排", false));
             sections.Add(WorkGroup.Finished, new Section("已完成", "这一天完成的任务", true));
             content.Children.Add(projectList);
-            foreach (var g in new[] { WorkGroup.Daily, WorkGroup.Soon, WorkGroup.Later, WorkGroup.Finished })
+            foreach (var g in new[] { WorkGroup.Daily, WorkGroup.Soon, WorkGroup.Later, WorkGroup.Upcoming, WorkGroup.Finished })
                 content.Children.Add(sections[g].Panel);
         }
 
@@ -174,6 +175,14 @@ namespace LightNote
         {
             Palette p = Palette.Get(owner.Note.Theme);
             var groups = WorkDates.ForDay(controller.Store, day, owner.Note.ProjectFilter, owner.Note.Id);
+            // This section is a preview only. A series occupies exactly one row
+            // on a given day and never creates a second task or a future tick.
+            groups[WorkGroup.Upcoming] = controller.Store.TasksFor(owner.Note.Id)
+                .Where(t => t.Repeat != null && t.StartDate <= day && Project.Matches(owner.Note.ProjectFilter, t.ProjectId) &&
+                    !Planner.DoneOn(t, day) && !Planner.IsPending(t, day))
+                .Select(t => new { Task = t, Next = Recurrence.Next(t, day) })
+                .Where(item => item.Next > day).OrderBy(item => item.Next).ThenBy(item => item.Task.Order)
+                .Select(item => item.Task).ToList();
             bool byProject = ProjectOrder.Grouped(owner.Note, controller.Store);
             if (displayedDay != day || displayedFilter != owner.Note.ProjectFilter || grouped != byProject)
             {
@@ -194,8 +203,9 @@ namespace LightNote
             foreach (var pair in sections)
             {
                 List<PlannerTask> tasks = groups[pair.Key];
-                if (pair.Key != WorkGroup.Finished) pending += tasks.Count;
-                if (grouped && pair.Key != WorkGroup.Finished)
+                bool actionable = pair.Key != WorkGroup.Finished && pair.Key != WorkGroup.Upcoming;
+                if (actionable) pending += tasks.Count;
+                if (grouped && actionable)
                 {
                     pair.Value.Panel.Visibility = Visibility.Collapsed;
                     pair.Value.Body.Children.Clear();
@@ -316,7 +326,7 @@ namespace LightNote
         bool CanReorder(TaskRowView row, TaskRowView other)
         {
             return row != other && row.Parent != null && row.Parent == other.Parent &&
-                row.Group != WorkGroup.Finished && other.Group != WorkGroup.Finished &&
+                row.CanMove && other.CanMove &&
                 (row.Group == other.Group || (grouped && row.Group != WorkGroup.Daily && other.Group != WorkGroup.Daily));
         }
 
@@ -376,7 +386,10 @@ namespace LightNote
         readonly CheckBox check;
         readonly TextBlock ordinal, label;
         readonly Button tagButton;
-        IInputElement TaskAnchor { get { return check.Visibility == Visibility.Visible ? (IInputElement)check : stageToggle; } }
+        IInputElement TaskAnchor { get { return Group == WorkGroup.Upcoming ? date :
+            check.Visibility == Visibility.Visible ? (IInputElement)check : stageToggle; } }
+        internal bool CanMove { get { return Group != WorkGroup.Finished && Group != WorkGroup.Upcoming; } }
+        Button schedule;
         readonly TextBox edit;
         readonly Button date, projectButton;
         readonly Grid handle;
@@ -396,7 +409,7 @@ namespace LightNote
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DateWidth) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = DateWidth, MaxWidth = 116 });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(CheckWidth) });
             location = new Border { CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(3, 1, 1, 1),
                 IsHitTestVisible = false, Visibility = Visibility.Collapsed };
@@ -410,7 +423,7 @@ namespace LightNote
             handle.Children.Add(ordinal); row.Children.Add(handle);
             handle.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
             {
-                if (Group == WorkGroup.Finished) return;
+                if (!CanMove) return;
                 dragOrigin = e.GetPosition(board); dragging = false; handle.CaptureMouse(); e.Handled = true;
             };
             handle.MouseMove += delegate(object sender, MouseEventArgs e)
@@ -432,7 +445,18 @@ namespace LightNote
 
             check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = CheckInset };
             AutomationProperties.SetAutomationId(check, "TaskCompletion");
-            check.Checked += delegate { if (!updating && !Task.HasStages) controller.Tasks.Complete(Task, true, day); };
+            check.Checked += delegate {
+                if (updating || Task.HasStages) return;
+                if (day <= controller.Today) { controller.Tasks.Complete(Task, true, day); return; }
+                // A tick while looking ahead means the work was done early.
+                updating = true; check.IsChecked = false; updating = false;
+                owner.PickCompletionDate(Task, check);
+            };
+            check.PreviewMouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e) {
+                if (editing || CompletionDate.For(Task, day, controller.Today) == null) return;
+                e.Handled = true;
+                owner.PickCompletionDate(Task, check);
+            };
             check.Unchecked += delegate
             {
                 if (updating) return;
@@ -497,7 +521,7 @@ namespace LightNote
                         else BeginEdit();
                     }
                 }
-                if (Keyboard.Modifiers == ModifierKeys.Alt && Group != WorkGroup.Finished && (key == Key.Up || key == Key.Down))
+                if (Keyboard.Modifiers == ModifierKeys.Alt && CanMove && (key == Key.Up || key == Key.Down))
                 { board.Step(this, key == Key.Up ? -1 : 1); e.Handled = true; }
             };
         }
@@ -513,6 +537,12 @@ namespace LightNote
         void PickSchedule()
         {
             CancelRecognition();
+            if (Group == WorkGroup.Upcoming)
+            {
+                DateTime? next = Recurrence.Next(Task, day);
+                if (next.HasValue) { owner.ShowTasks(next.Value); board.Reveal(Task); }
+                return;
+            }
             if (Task.HasStages) { owner.EditPlan(Task); return; }
             if (Task.Repeat != null) { owner.ChangeRepeat(Task, date); return; }
             owner.PickDate(Task.DueDate ?? day, true, "截止日期", delegate(DateTime? value)
@@ -545,7 +575,7 @@ namespace LightNote
         }
         void Hover()
         {
-            bool show = IsMouseOver && Group != WorkGroup.Finished && (recognitionMark == null || handle.IsMouseOver);
+            bool show = IsMouseOver && CanMove && (recognitionMark == null || handle.IsMouseOver);
             if (grip != null) grip.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (recognitionMark != null) recognitionMark.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
             ordinal.Visibility = show || recognitionMark != null ? Visibility.Collapsed : Visibility.Visible;
@@ -568,7 +598,7 @@ namespace LightNote
             if (grip != null) handle.Children.Remove(grip);
             grip = Ui.Icon("drag", p.Muted); handle.Children.Add(grip);
             SetRecognitionStatus(done ? null : controller.RecognitionStatus(Task), p);
-            handle.IsHitTestVisible = !done; marker.Background = Ui.Brush(p.Accent);
+            handle.IsHitTestVisible = CanMove; marker.Background = Ui.Brush(p.Accent);
             Hover();
             if (!editing) label.Text = Task.Text;
             label.FontSize = edit.FontSize = owner.Note.FontSize;
@@ -599,19 +629,77 @@ namespace LightNote
             date.ToolTip = tip;
             string caption = monthOnly ? TaskRecognition.MonthText(due.Value) :
                 due.HasValue ? TaskRecognition.DateText(due.Value, day, false) :
-                Task.Repeat != null ? (Task.Repeat == "daily" ? "每天" : "周一至五") :
+                Task.Repeat != null ? WorkDates.ShortRule(Task.Repeat) :
                 !done && Task.ScheduleStart < day ? "顺延" : "";
             StyleDate(date, p, caption, Task.Tentative || monthOnly || done ? null : due, done);
-            if (Task.Repeat != null)
+            if (Task.Repeat != null && group != WorkGroup.Upcoming)
             {
+                string color = p.Muted;
+                var relativeDue = Recurrence.Due(Task, day);
+                if (relativeDue.HasValue && !done)
+                {
+                    // Looking ahead by a day on an unfinished rolling task
+                    // would just return that same pending occurrence.
+                    int delay = (day - relativeDue.Value).Days;
+                    if (delay > 0)
+                    {
+                        caption = delay < 1000 ? "已顺延" + delay + "天" : "已顺延";
+                        color = p.Key == "dark" ? "#FFCC97" : "#A0581A";
+                    }
+                    var next = Recurrence.After(Task.Repeat, day);
+                    string estimate = "若 " + Planner.FormatDate(day, "M.d") + " 完成" +
+                        (next.HasValue ? "，下次为 " + Planner.FormatDate(next.Value, "yyyy.M.d") : "，下次日期超出日历范围");
+                    date.ToolTip = "本次计划 " + Planner.FormatDate(relativeDue.Value, "yyyy.M.d") + " · " +
+                        WorkDates.RuleLabel(Task.Repeat) + "再执行\n" + estimate;
+                    check.ToolTip = estimate;
+                }
+                else
+                {
+                    var later = day == DateTime.MaxValue.Date ? null : Recurrence.Next(Task, day.AddDays(1));
+                    date.ToolTip = WorkDates.RuleLabel(Task.Repeat) + " · 从 " + Planner.FormatDate(Task.ScheduleStart, "yyyy.M.d") + " 起" +
+                        (later.HasValue ? "\n下次 " + Planner.FormatDate(later.Value, "yyyy.M.d") : "");
+                }
                 var rule = new StackPanel { Orientation = Orientation.Horizontal };
-                rule.Children.Add(Ui.Glyph("repeat", p.Muted, 12)); rule.Children.Add(Ui.Text(" " + caption, 11, p.Muted));
+                rule.Children.Add(Ui.Glyph("repeat", color, 12)); rule.Children.Add(Ui.Text(" " + caption, 11, color));
                 date.Content = rule;
+            }
+            if (!Task.HasStages && group != WorkGroup.Upcoming)
+            {
+                if (day > controller.Today && !done) check.ToolTip = "提前完成 · 选择实际完成日期";
+                else check.ToolTip += done ? "\n右键修改完成日期" : "\n右键选择实际完成日期";
             }
             showDate = caption.Length > 0;
             date.Visibility = showDate || !done ? Visibility.Visible : Visibility.Collapsed;
             UpdateStages(p, done);
+            if (schedule != null) schedule.Visibility = Visibility.Collapsed;
+            if (group == WorkGroup.Upcoming) ShowUpcoming(p);
             Hover();
+        }
+
+        void ShowUpcoming(Palette p)
+        {
+            check.Visibility = Visibility.Collapsed;
+            if (schedule == null)
+            {
+                schedule = Ui.Button("", "重复安排", delegate { owner.ChangeRepeat(Task, schedule); });
+                schedule.Width = 21; schedule.MinHeight = 22; schedule.Padding = new Thickness(0);
+                schedule.HorizontalAlignment = HorizontalAlignment.Right; schedule.Margin = CheckInset;
+                Grid.SetColumn(schedule, 4); ((Grid)Child).Children.Add(schedule);
+            }
+            var next = Recurrence.Next(Task, day);
+            if (!next.HasValue) return;
+            schedule.Visibility = Visibility.Visible;
+            schedule.Content = Ui.Glyph("repeat", p.Muted, 14);
+            string rule = WorkDates.RuleLabel(Task.Repeat);
+            schedule.ToolTip = rule + " · 提前完成、补记或修改重复安排";
+            AutomationProperties.SetName(schedule, "编辑重复安排：" + Task.Text);
+            string stamp = TaskRecognition.DateText(next.Value, day, false);
+            string shortRule = WorkDates.ShortRule(Task.Repeat);
+            string preview = shortRule + " " + stamp;
+            StyleDate(date, p, stamp.Length > 5 || preview.Length > 13 ? stamp : preview, null, false);
+            date.FontFamily = Ui.InterfaceFont;
+            date.ToolTip = rule + " · 查看 " + Planner.FormatDate(next.Value, "yyyy.M.d");
+            AutomationProperties.SetName(date, "查看下次重复 " + Planner.DateKey(next.Value) + "：" + Task.Text);
         }
 
         public void BeginEdit()

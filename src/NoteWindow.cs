@@ -55,7 +55,7 @@ namespace LightNote
             Left = note.Left < vr - 80 && note.Left + note.Width > vl + 80 ? note.Left : area.Left + 100;
             Top = note.Top >= vt && note.Top < vb - 80 ? note.Top : area.Top + 70;
             Build(); AttachFrame(); Render();
-            Deactivated += delegate { FinishRename(false); if (openCommands != null) CloseOverlay(false); };
+            Deactivated += delegate { FinishRename(false); if (openCommands != null) CloseOverlay(reviewPlate != null); };
             Loaded += delegate { KeepReachable(); positioned = true; SaveGeometry(); if (overlay.Visibility != Visibility.Visible) FocusView(); };
             LocationChanged += delegate { if (positioned) SaveGeometry(); };
             SizeChanged += delegate { if (positioned) SaveGeometry(); };
@@ -400,7 +400,18 @@ namespace LightNote
             {
                 undoRevision = revision;
                 DismissNotice();
-                if (controller.Tasks.CanUndoFor(Note.Id) && Note.View == "tasks") Notice(controller.Tasks.CompletionMessageFor(Note.Id), true);
+                if (controller.Tasks.CanUndoFor(Note.Id) && Note.View == "tasks")
+                {
+                    var task = controller.Tasks.UndoTargetFor(Note.Id);
+                    string message = controller.Tasks.CompletionMessageFor(Note.Id);
+                    if (task.Repeat != null && !controller.Tasks.HasActualDateNotice(Note.Id) &&
+                        controller.Store.PlannerTasks.Contains(task) && Planner.DoneOn(task, selectedDay))
+                    {
+                        var next = Recurrence.Next(task, selectedDay);
+                        if (next.HasValue) message = "本次已完成 · 下次 " + Planner.FormatDate(next.Value, "yyyy.M.d");
+                    }
+                    Notice(message, true);
+                }
             }
         }
         public void Notice(string message, bool undo = false)
@@ -436,17 +447,20 @@ namespace LightNote
                 FilterProjects(tasks[0].ProjectId ?? (controller.Store.Projects.Count == 0 ? null : Project.Unclassified));
             else if (tasks.Count > 1 && tasks.Any(t => !Project.Matches(Note.ProjectFilter, t.ProjectId)))
                 FilterProjects(null);
-            int notShown = tasks.Count(t => t.Repeat == "weekdays" && !Planner.IsPending(t, selectedDay));
             var outside = tasks.FirstOrDefault(t => !Project.Matches(Note.ProjectFilter, t.ProjectId));
-            var last = tasks.LastOrDefault(t => Planner.IsPending(t, selectedDay) && Project.Matches(Note.ProjectFilter, t.ProjectId));
+            var last = tasks.LastOrDefault(t => Project.Matches(Note.ProjectFilter, t.ProjectId));
             if (last != null) board.Reveal(last);
             if (outside != null)
             {
                 Notice("已添加到「" + ProjectName(outside.ProjectId) + "」");
-                if (Planner.IsPending(outside, selectedDay))
+                if (Planner.IsPending(outside, selectedDay) || outside.Repeat != null)
                 { outsideTask = outside; viewAdded.Visibility = Visibility.Visible; }
             }
-            else if (notShown > 0) Notice("已保存，周一显示 " + notShown + " 条重复任务");
+            else if (last != null && last.Repeat != null && tasks.Count == 1)
+            {
+                var first = Recurrence.Next(last, selectedDay);
+                if (first.HasValue) Notice(WorkDates.RuleLabel(last.Repeat) + " · 首次 " + Planner.FormatDate(first.Value, "yyyy.M.d"));
+            }
             else if (newProject) Notice(tasks.Count == 1 ? "已新建「" + created[0].Name + "」并添加任务" :
                 "已新建 " + created.Count + " 个项目，添加 " + tasks.Count + " 条任务");
             else if (firstTask && tasks.Count > 0) Notice(tasks[0].HasStages ? "勾完全部阶段，任务自动完成" : "点文字编辑，勾右侧方框完成，右键可编辑标签");
@@ -495,11 +509,7 @@ namespace LightNote
             else
             {
                 if (day < task.ScheduleStart) day = task.ScheduleStart;
-                if (task.Repeat == "weekdays" && !Planner.DoneOn(task, day))
-                {
-                    int skip = day.DayOfWeek == DayOfWeek.Saturday ? 2 : day.DayOfWeek == DayOfWeek.Sunday ? 1 : 0;
-                    if (day <= DateTime.MaxValue.Date.AddDays(-skip)) day = day.AddDays(skip);
-                }
+                if (task.Repeat != null && !Planner.DoneOn(task, day)) day = Recurrence.Next(task, day) ?? day;
             }
             SelectView("tasks"); ShowTasks(day);
             board.ShowMatch(task, match.StageId);
@@ -526,17 +536,35 @@ namespace LightNote
             if (editingNote == null || Editor.IsKeyboardFocusWithin) return;
             if (editingNote == note || (note.JournalDate != null && note.JournalDate == editingNote.JournalDate)) LoadEditor(note);
         }
-        public void PickDate(DateTime initial, bool canClear, string label, Action<DateTime?> choose, IInputElement focus, bool hasSelection = true)
+        internal void PickCompletionDate(PlannerTask task, IInputElement back, DateTime? historyDay = null)
+        {
+            var day = historyDay ?? selectedDay;
+            var choice = CompletionDate.For(task, day, controller.Today);
+            if (choice == null) { Notice("请重新选择要记录的任务"); return; }
+            var initial = choice.Original ?? (day < controller.Today ? day : controller.Today);
+            var panel = new CalendarPanel(controller.Store, palette, initial,
+                choice.Original.HasValue ? "修改完成日期" : "实际完成日期", false,
+                delegate(DateTime? value) {
+                    CloseOverlay(true);
+                    if (!value.HasValue) return;
+                    if (!controller.Tasks.CompleteOn(choice, value.Value)) { Notice("任务已变化，请重新选择日期"); return; }
+                    board.Reveal(task);
+                }, delegate { CloseOverlay(true); }, true, Note, completionToday: controller.Today,
+                    completionError: choice.Error, completionPreview: choice.Preview);
+            ShowOverlay(panel, 316, back);
+        }
+        public void PickDate(DateTime initial, bool canClear, string label, Action<DateTime?> choose, IInputElement focus,
+            bool hasSelection = true, bool scheduleStart = false)
         {
             var panel = new CalendarPanel(controller.Store, palette, initial, label, canClear,
                 delegate(DateTime? value) { CloseOverlay(true); choose(value); },
-                delegate { CloseOverlay(true); }, hasSelection, Note, controller.SchedulingDay(selectedDay));
+                delegate { CloseOverlay(true); }, hasSelection, Note, controller.SchedulingDay(selectedDay), scheduleStart);
             ShowOverlay(panel, 316, focus);
         }
         void ShowOverlay(FrameworkElement content, double width, IInputElement focus, TextBox initialField = null)
         {
             if (reviewEditor != null && overlay.Children.Count == 1 &&
-                (content is CalendarPanel || content is ProjectPicker || content is TagEditor))
+                (content is CalendarPanel || content is ProjectPicker || content is TagEditor || content is RepeatChoices || content is RepeatEditor))
             {
                 reviewPlate = overlay.Children[0];
                 reviewReturn = returnFocus;
@@ -603,11 +631,33 @@ namespace LightNote
 
         public void ChangeRepeat(PlannerTask task, IInputElement back)
         {
+            var day = selectedDay;
+            DateTime initial = task.Repeat != null ? task.ScheduleStart :
+                !task.MonthOnly && task.DueDate >= day ? task.DueDate.Value : day;
+            Action<string, DateTime?> apply = delegate(string rule, DateTime? start)
+            {
+                if (day != selectedDay || !controller.Store.PlannerTasks.Contains(task)) return;
+                var old = RepeatRule.Parse(task.Repeat);
+                try { controller.Tasks.SetRepeat(task, rule, day, start); }
+                catch (ArgumentException error) { Notice(error.Message); return; }
+                board.Reveal(task);
+                var changed = RepeatRule.Parse(task.Repeat);
+                if (old != null && changed != null && old.AfterCompletion != changed.AfterCompletion)
+                {
+                    var planned = Recurrence.Next(task, day);
+                    string mode = changed.AfterCompletion ? "按完成日算" : "按原计划算";
+                    Notice(mode + (planned == day ? " · 本次待完成" :
+                        planned.HasValue ? " · 下次 " + Planner.FormatDate(planned.Value, "yyyy.M.d") : ""));
+                }
+            };
             PickRepeat(task.Repeat, task.DueDate.HasValue, delegate(string repeat)
             {
-                controller.Tasks.SetRepeat(task, repeat, selectedDay);
-                if (!board.Reveal(task) && repeat == "weekdays") Notice("已保存，周一显示");
-            }, back);
+                if (repeat != task.Repeat) apply(repeat, repeat == null ? (DateTime?)null : initial);
+            }, back, delegate {
+                PickDate(initial, false, "开始日期", delegate(DateTime? value) {
+                    if (value.HasValue) apply(task.Repeat, value);
+                }, back, scheduleStart: true);
+            }, initial, task);
         }
         StackPanel MenuPanel(string name)
         {

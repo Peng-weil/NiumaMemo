@@ -163,6 +163,7 @@ namespace LightNote
                 foreach (var d in n.Drafts)
                     Need(d != null && d.Text != null && MemoTag.Valid(d.Tags) && (d.ProjectId == null || projects.Contains(d.ProjectId)) &&
                         (d.OverrideForProject == null || (d.ProjectChosen && d.OverrideForProject.Length <= 3000)) &&
+                        (d.ScheduleFrom == null || (d.Repeat != null && Day(d.ScheduleFrom))) &&
                         (d.DueOn == null || Day(d.DueOn)) && (d.Repeat == null || (d.DueOn == null && Planner.IsRepeat(d.Repeat))));
             }
             foreach (var t in Tasks)
@@ -171,8 +172,17 @@ namespace LightNote
                     t.Text != null && Day(t.CreatedOn) && (t.DueOn == null || Day(t.DueOn)) &&
                     (t.Repeat == null || (t.DueOn == null && !t.HasStages && Planner.IsRepeat(t.Repeat))) &&
                     (t.CompletedOn == null || Day(t.CompletedOn)) && (!t.Done || t.CompletedOn != null) &&
-                    (t.ScheduleFrom == null || Day(t.ScheduleFrom)) &&
+                    (t.ScheduleFrom == null || (Day(t.ScheduleFrom) && String.CompareOrdinal(t.ScheduleFrom, t.CreatedOn) >= 0)) &&
                     (t.CompletedDays == null || t.CompletedDays.All(Day)));
+                if (t.CompletedFor != null)
+                {
+                    // An early check-in may even predate creation. Each link
+                    // belongs to a real entry in this routine's history.
+                    Need(t.Repeat != null && t.CompletedDays != null && t.CompletedFor.Count > 0);
+                    var actual = new HashSet<string>(t.CompletedDays);
+                    foreach (var pair in t.CompletedFor)
+                        Need(actual.Contains(pair.Key) && Day(pair.Value) && pair.Key != pair.Value);
+                }
                 if (!t.HasStages) continue;
                 Keys(t.Stages, s => s.Id);
                 Need(t.DueOn != null);
@@ -229,11 +239,12 @@ namespace LightNote
             try { file = ArchiveJson.Read<ArchiveDocument>(raw); }
             catch (SerializationException ex) { throw new InvalidDataException("无法读取存档内容，请检查文件是否完整。", ex); }
             ArchiveContents.Need(file != null && file.Data != null && file.Previous != null && file.Removed != null);
-            if (file.Format != 1 && file.Format != 2) throw new InvalidDataException("此版本无法读取该存档，请检查软件版本。");
+            if (file.Format < 1 || file.Format > 6) throw new InvalidDataException("此版本无法读取该存档，请检查软件版本。");
             Guid id;
             ArchiveContents.Need(Guid.TryParseExact(file.Id, "N", out id) && Guid.TryParseExact(file.Head, "N", out id) &&
                 !file.Previous.Contains(file.Head) && file.Previous.All(x => Guid.TryParseExact(x, "N", out id)));
             file.Data.Validate();
+            ArchiveContents.Need(file.Format >= 6 || !file.Data.Tasks.Any(t => t.CompletedFor != null));
             return file;
         }
     }

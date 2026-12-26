@@ -62,8 +62,17 @@ namespace LightNote
             return t.Text + (t.DueOn == null ? "" : "\n截止日期 " +
                 (t.MonthOnly && t.DueDate.HasValue ? TaskRecognition.MonthText(t.DueDate.Value) : t.DueOn)) +
                 TagLines(MemoTag.Read(t)) +
-                (t.Done ? "\n已完成 " + t.CompletedOn : "") + (t.Repeat == null ? "" : "\n" + WorkDates.RuleLabel(t.Repeat)) +
+                (t.Done ? "\n已完成 " + t.CompletedOn : "") + RepeatText(t.Repeat, t.ScheduleFrom ?? t.CreatedOn) +
+                CheckInText(t) +
                 (t.HasStages ? "\n" + String.Join("\n", t.Stages.Select(s => (s.Done ? "✓ " : "· ") + s.Text + "  " + s.DueOn)) : "");
+        }
+        static string CheckInText(PlannerTask task)
+        {
+            if (task.CompletedDays == null) return "";
+            return String.Concat(task.CompletedDays.OrderByDescending(d => d, StringComparer.Ordinal).Select(d => {
+                var plan = Recurrence.PlannedDay(task, d);
+                return "\n完成于 " + d + (plan == d ? "" : "（原定 " + plan + "）");
+            }));
         }
         static string Label(ArchiveContents source, string field, string value)
         {
@@ -89,9 +98,14 @@ namespace LightNote
                 Name = Field(b.Name, "项目名称", b.Name, a.Name, c.Name, x => x),
                 Color = Field(b.Name, "项目颜色", b.Color, a.Color, c.Color, x => colors[x]) };
         }
+        static string RepeatText(string rule, string start)
+        {
+            return rule == null ? "" : "\n" + WorkDates.RuleLabel(rule) + (start == null ? "" : "（从 " + start + " 起）");
+        }
         static string Drafts(List<TaskDraft> items)
         {
-            string s = String.Join("\n", items.Select(d => (d.Text + " " + d.DueOn).Trim() + TagLines(d.Tags)));
+            string s = String.Join("\n", items.Select(d => (d.Text + " " + d.DueOn).Trim() +
+                RepeatText(d.Repeat, d.ScheduleFrom) + TagLines(d.Tags)));
             return String.IsNullOrEmpty(s) ? "空白草稿" : s;
         }
         static string NoteText(ArchiveNote n)

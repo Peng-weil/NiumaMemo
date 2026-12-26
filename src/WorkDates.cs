@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace LightNote
 {
-    internal enum WorkGroup { Daily, Soon, Later, Finished }
+    internal enum WorkGroup { Daily, Soon, Later, Finished, Upcoming }
 
     // The horizon is a display rule only. Advancing the calendar never moves or copies a saved task.
     internal static class WorkDates
@@ -28,8 +28,49 @@ namespace LightNote
             if (task.MonthOnly && due.Value.Year == day.Year && due.Value.Month == day.Month) return WorkGroup.Soon;
             return (due.Value - day.Date).Days <= Horizon ? WorkGroup.Soon : WorkGroup.Later;
         }
+        internal static string IntervalText(string rule)
+        {
+            var parsed = RepeatRule.Parse(rule);
+            if (parsed == null) return "";
+            string unit = parsed.Unit == "daily" ? "天" : parsed.Unit == "weekly" ? "周" :
+                parsed.Unit == "monthly" ? "个月" : "年";
+            return parsed.Interval.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
+        }
         public static string RuleLabel(string rule)
-        { return rule == "daily" ? "每天" : rule == "weekdays" ? "周一至周五" : "不重复"; }
+        {
+            var parsed = RepeatRule.Parse(rule);
+            if (parsed == null) return "不重复";
+            if (parsed.AfterCompletion) return "完成后 " + IntervalText(rule);
+            string n = parsed.Interval == 1 ? "" : parsed.Interval.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            switch (parsed.Unit)
+            {
+                case "daily": return "每" + n + "天";
+                case "monthly": return n == "" ? "每月" : "每" + n + "个月";
+                case "yearly": return "每" + n + "年";
+                default:
+                    if (parsed.Interval == 1 && parsed.Days == "12345") return "周一至周五";
+                    string week = "每" + n + "周";
+                    if (parsed.Days.Length == 0) return week;
+                    string selected = parsed.Days == "1234567" ? "周一至周日" :
+                        String.Join("、", parsed.Days.Select(d => "周" + "一二三四五六日"[d - '1']));
+                    return (parsed.Interval == 1 ? "每" : week + " · ") + selected;
+            }
+        }
+        internal static string ShortRule(string rule)
+        {
+            var parsed = RepeatRule.Parse(rule);
+            if (parsed != null && parsed.AfterCompletion) return "完成后" + IntervalText(rule).Replace(" ", "");
+            if (parsed == null || parsed.Days.Length == 0) return RuleLabel(rule);
+            if (parsed.Interval == 1 && parsed.Days == "12345") return "工作日";
+            string week = RuleLabel(RepeatRule.Make("weekly", parsed.Interval));
+            if (parsed.Days.Length + week.Length <= 6)
+            {
+                var selected = parsed.Days.Select(d => "一二三四五六日"[d - '1']);
+                return week + String.Join(parsed.Interval == 1 && parsed.Days.Length == 2 ? "、" : "", selected);
+            }
+            if (week.Length + 2 <= 6) return week + parsed.Days.Length + "天";
+            return week;
+        }
         public static string Caption(DateTime due, DateTime day)
         {
             int distance = (due.Date - day.Date).Days;

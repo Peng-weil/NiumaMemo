@@ -146,7 +146,7 @@ namespace LightNote
             var store = new NoteStore { Projects = Project.Samples() };
             var note = new Note { Width = 344, Height = 300, Markdown = "保留正文" };
             store.Notes.Add(note);
-            var controller = new Controller(Application.Current, store, file, null, false);
+            var controller = new Controller(Application.Current, store, file, null, false, day);
             var window = new NoteWindow(controller, note);
             try
             {
@@ -231,6 +231,7 @@ namespace LightNote
                       input(1).Text == "" && board.PendingCount == 1,
                     "只提交有内容的任务，未填标题的重复规则留在输入框");
                 input(1).Text = "整理日志"; click("添加任务 1");
+                check(TaskReviewTests.ConfirmIfOpen(view), "手动指定重复后也可核对开始日期"); layout();
                 var first = store.PlannerTasks[0];
                 var daily = store.PlannerTasks[1];
                 Func<PlannerTask, TaskRowView> row = t => Visible<TaskRowView>(board).Single(r => r.Task == t);

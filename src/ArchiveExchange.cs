@@ -40,11 +40,33 @@ namespace LightNote
             CheckNew(path);
             WriteVerified(path, new ArchiveDocument { Data = local, Backup = true }, password, null);
         }
+        static int ScheduleFormat(string repeat)
+        {
+            switch (repeat)
+            {
+                case null:
+                case "daily":
+                case "weekdays": return 1;
+                case "weekly":
+                case "monthly": return 3;
+                default: return RepeatRule.Parse(repeat).AfterCompletion ? 5 : 4;
+            }
+        }
         static void WriteVerified(string path, ArchiveDocument doc, string password, byte[] expected)
         {
-            // Older clients must refuse tagged files rather than drop fields on write.
-            if (doc.Data.Tasks.Any(t => t.Tags != null) || doc.Data.Notes.Any(n => n.Drafts.Any(d => d.Tags != null || d.OverrideForProject != null)))
-                doc.Format = 2;
+            // Never let an older client drop a schedule or tags on write.
+            foreach (var task in doc.Data.Tasks)
+            {
+                doc.Format = Math.Max(doc.Format, ScheduleFormat(task.Repeat));
+                if (task.Tags != null) doc.Format = Math.Max(doc.Format, 2);
+                if (task.CompletedFor != null) doc.Format = Math.Max(doc.Format, 6);
+            }
+            foreach (var draft in doc.Data.Notes.SelectMany(n => n.Drafts))
+            {
+                doc.Format = Math.Max(doc.Format, ScheduleFormat(draft.Repeat));
+                if (draft.ScheduleFrom != null) doc.Format = Math.Max(doc.Format, 3);
+                if (draft.Tags != null || draft.OverrideForProject != null) doc.Format = Math.Max(doc.Format, 2);
+            }
             byte[] raw = ArchiveJson.Bytes(doc);
             ArchiveFile.Write(path, raw, password, expected);
             if (!ArchiveFile.Decode(ArchiveFile.Read(path), password).SequenceEqual(raw))

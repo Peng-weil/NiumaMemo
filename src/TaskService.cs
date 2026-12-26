@@ -14,6 +14,7 @@ namespace LightNote
             public string PreviousStageCompletion;
             public string PreviousPlanCompletion;
             public DateTime Day;
+            public CompletionDate ActualDate;
             public int RemovedIndex;
             public int Revision;
         }
@@ -43,6 +44,7 @@ namespace LightNote
             var step = StepFor(noteId);
             if (step == null || step.Task == null) return "";
             if (step.Stage != null) return step.Stage.Done ? "撤销阶段完成" : "恢复阶段完成";
+            if (step.ActualDate != null && step.ActualDate.Original.HasValue) return "撤销完成日期修改";
             return step.RemovedIndex < 0 ? "撤销完成" : "撤销删除";
         }
         internal string CompletionMessageFor(string noteId)
@@ -52,6 +54,7 @@ namespace LightNote
             if (step.Stage != null && step.Stage.Done && step.Task.Done)
                 return "已完成全部阶段 · " + step.Task.Text;
             if (step.Stage != null) return (step.Stage.Done ? "已完成阶段：" : "已重开阶段：") + step.Stage.Text;
+            if (step.ActualDate != null) return step.ActualDate.Message(step.Day);
             return (step.RemovedIndex < 0 ? "已完成：" : "已删除：") + step.Task.Text;
         }
         void SetUndo(PlannerTask task, int index = -1, PlanStage stage = null, DateTime day = default(DateTime))
@@ -173,6 +176,9 @@ namespace LightNote
                 if (!String.IsNullOrEmpty(draft.DueOn) && !Planner.TryDate(draft.DueOn, day, out date)) throw new ArgumentException("截止日期无效");
                 if (!String.IsNullOrEmpty(draft.Repeat) && !Planner.IsRepeat(draft.Repeat)) throw new ArgumentException("重复方式无效");
                 if (!String.IsNullOrEmpty(draft.DueOn) && Planner.IsRepeat(draft.Repeat)) throw new ArgumentException("重复任务不能同时设置一次性截止日期");
+                if (draft.ScheduleFrom != null && (!Planner.IsRepeat(draft.Repeat) ||
+                    !Planner.TryDate(draft.ScheduleFrom, day, out date) || Planner.DateKey(date) != draft.ScheduleFrom || date < day.Date))
+                    throw new ArgumentException("重复任务的开始日期不能早于创建日期");
             }
             List<PlannerTask> added = new List<PlannerTask>();
             store.Projects.AddRange(newProjects);
@@ -180,7 +186,7 @@ namespace LightNote
             {
                 DateTime due; bool dated = Planner.TryDate(draft.DueOn, day, out due);
                 PlannerTask task = new PlannerTask { Text = draft.Text.Trim(), CreatedOn = Planner.DateKey(day), DueOn = dated ? Planner.DateKey(due) : null,
-                    Repeat = Planner.IsRepeat(draft.Repeat) ? draft.Repeat : null, ProjectId = draft.ProjectId,
+                    Repeat = Planner.IsRepeat(draft.Repeat) ? draft.Repeat : null, ScheduleFrom = draft.ScheduleFrom, ProjectId = draft.ProjectId,
                     NoteId = noteId ?? "", Order = NextOrder(noteId, dated) };
                 if (draft.CommitId != null && !store.PlannerTasks.Any(t => t.Id == draft.CommitId)) task.Id = draft.CommitId;
                 CopyInsight(task, draft);
@@ -363,11 +369,14 @@ namespace LightNote
             task.MonthOnly = false;
             Notify();
         }
-        public void SetRepeat(PlannerTask task, string repeat, DateTime day)
+        public void SetRepeat(PlannerTask task, string repeat, DateTime day, DateTime? start = null)
         {
             if (String.IsNullOrEmpty(repeat)) repeat = null;
-            if (!store.PlannerTasks.Contains(task) || task.HasStages || task.Repeat == repeat || day.Date < task.StartDate) return;
+            if (!store.PlannerTasks.Contains(task) || task.HasStages || day.Date < task.StartDate) return;
             if (repeat != null && !Planner.IsRepeat(repeat)) return;
+            DateTime anchor = repeat == null || !start.HasValue ? day.Date : start.Value.Date;
+            if (anchor < task.StartDate) throw new ArgumentException("重复任务的开始日期不能早于创建日期");
+            if (task.Repeat == repeat && (repeat == null || !start.HasValue || task.ScheduleStart == anchor)) return;
             BeforeEdit(task);
             if (task.DueDate.HasValue)
             {
@@ -381,7 +390,10 @@ namespace LightNote
             // Keep the selected day's state when switching schedule. Completions
             // from other days remain visible on their original dates.
             Planner.ArchiveCompletion(task);
-            task.ScheduleFrom = Planner.DateKey(day);
+            if (!CompletionDate.SameSchedule(task, repeat, anchor)) task.CompletedFor = null;
+            var step = StepFor(task.NoteId);
+            if (step != null && step.Task == task && step.ActualDate != null) ClearUndo(task.NoteId);
+            task.ScheduleFrom = Planner.DateKey(anchor);
             task.Repeat = repeat;
             if (repeat == null && Planner.DoneOn(task, day))
             {
@@ -390,6 +402,25 @@ namespace LightNote
                 task.CompletedOn = task.ScheduleFrom;
             }
             Notify();
+        }
+        internal bool CompleteOn(CompletionDate choice, DateTime actual)
+        {
+            actual = actual.Date;
+            if (choice == null || !store.PlannerTasks.Contains(choice.Task) || !choice.Current() ||
+                choice.Error(actual) != null) return false;
+            if (choice.Original == actual) return true;
+            var task = choice.Task;
+            BeforeEdit(task);
+            SetUndo(task, day: actual);
+            StepFor(task.NoteId).ActualDate = choice;
+            choice.Apply(task, actual);
+            Notify();
+            return true;
+        }
+        internal bool HasActualDateNotice(string noteId)
+        {
+            var step = StepFor(noteId);
+            return step != null && step.ActualDate != null;
         }
         public void Complete(PlannerTask task, bool done, DateTime day)
         {
@@ -401,7 +432,8 @@ namespace LightNote
             else
             {
                 var step = StepFor(task.NoteId);
-                if (step != null && step.Task == task && step.Stage == null && step.Day == day.Date) ClearUndo(task.NoteId);
+                if (step != null && step.Task == task && step.Stage == null &&
+                    (step.Day == day.Date || step.ActualDate != null)) ClearUndo(task.NoteId);
             }
             BeforeEdit(task);
             Planner.Complete(task, done, day); Notify();
@@ -435,6 +467,7 @@ namespace LightNote
                     foreach (PlannerTask t in group.Where(t => t.Order >= task.Order)) t.Order++;
                 store.PlannerTasks.Insert(Math.Min(step.RemovedIndex, store.PlannerTasks.Count), task);
             }
+            else if (step.ActualDate != null) step.ActualDate.Undo(step.Day);
             else Planner.Complete(task, false, step.Day);
             ClearUndo(noteId); Notify(); return true;
         }
