@@ -36,9 +36,7 @@ v1.0 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/N
 
 [从源码构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/Peng-weil/NiumaMemo/issues/new/choose) · [报告安全问题](SECURITY.md)
 
-## 开源许可
-
-牛马备忘录（包括已发布的 v1.0）采用 [MIT 许可证](LICENSE)。你可以自由使用、修改、分发和商用。复制或分发本软件或其实质性部分时，请保留版权声明和许可声明。
+个人可以自用、修改和免费分发，禁止商用。分发时请保留版权声明和[个人非商业许可](LICENSE)，修改版须标明已修改。此前已授予的许可不受影响。
 
 ## 关于这枚图标
 

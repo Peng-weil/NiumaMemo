@@ -1,21 +1,71 @@
-MIT License
+牛马备忘录个人非商业许可
+Niuma Memo Personal Noncommercial License
 
 Copyright (c) 2026 Peng-weil
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. 许可范围
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+本许可适用于随附本许可的牛马备忘录源代码、程序、图标和文档（合称“本软件”）。
+本许可不改变此前已经授予的权利，包括已对 v1.0 授予的 MIT 许可。
+此前的授权不自动延伸至仅按本许可发布的新增或修改内容。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. 个人使用、修改和分享
+
+个人可以免费使用、复制、编译和修改本软件，也可以将原版或修改版的源代码和
+程序免费分发给他人，前提是这些行为均出于非商业目的。个人自行使用本软件
+管理自己的日常事务、学习和工作待办，属于允许的个人使用。
+
+分发时须保留版权声明，随附本许可全文，并按相同条款提供本软件及其修改版。
+修改版须标明已修改，且不得冒充官方版本。
+
+3. 禁止商用
+
+本许可不授予任何商业使用权。禁止将本软件或其修改版的全部或部分用于直接或
+间接获取商业利益，包括出售原版、换名换标后转售、付费下载、收费部署、提供
+订阅或广告变现服务、集成到商业产品中，以及由企业为经营目的统一部署。即使
+软件本身免费，上述商业用途仍不在许可范围内。
+
+4. 其他
+
+未明示授予的权利由权利人保留。本许可不限制法律规定的、无需许可即可行使的
+权利。在适用法律允许的范围内，本软件按现状提供，不附任何担保，权利人不对
+使用本软件造成的损失承担责任。如中英文文本存在差异，以中文为准。
+
+English translation
+
+1. Scope
+
+This license covers the Niuma Memo source code, executables, icon and
+documentation distributed with it (the Software). It does not alter rights
+previously granted, including the MIT license granted for v1.0. Earlier
+grants do not automatically extend to additions or changes released only
+under this license.
+
+2. Personal use, modification and sharing
+
+Individuals may use, copy, build and modify the Software free of charge and
+redistribute original or modified source code and binaries free of charge,
+solely for noncommercial purposes. An individual may use the Software to
+manage their own personal, study and work tasks.
+
+Redistributions must retain the copyright notice, include this entire
+license and provide the Software and its modifications under the same terms.
+Modified versions must be identified as modified and may not be presented
+as official releases.
+
+3. No commercial use
+
+This license grants no commercial rights. No part of the Software or its
+modifications may be used for direct or indirect commercial gain. Prohibited
+uses include selling original or rebranded copies, charging for downloads or
+deployment, offering subscription or ad-supported services, integration into
+commercial products and business deployments by companies. These uses remain
+outside this license even if the Software itself is free of charge.
+
+4. Other terms
+
+All rights not expressly granted are reserved. This license does not limit
+rights that applicable law allows without permission. To the extent permitted
+by law, the Software is provided as is, without warranty, and the rights
+holder is not liable for losses arising from its use. The Chinese text
+governs in the event of a discrepancy.
