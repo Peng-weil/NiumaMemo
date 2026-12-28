@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Build the v1.3 per-user installer with Windows Installer and MakeCab.
+# Build the v1.3.1 per-user installer with Windows Installer and MakeCab.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $BinDirectory,
@@ -16,9 +16,9 @@ $exe = Get-Item -LiteralPath (Join-Path $bin 'LightNote.exe')
 $config = Get-Item -LiteralPath (Join-Path $bin 'LightNote.exe.config')
 $license = Get-Item -LiteralPath (Join-Path $bin 'LICENSE.txt')
 $icon = Get-Item -LiteralPath (Join-Path $bin 'LightNote.ico')
-if ($exe.VersionInfo.FileVersion -ne '1.3.0.0' -or $exe.VersionInfo.ProductVersion -ne '1.3.0' -or
+if ($exe.VersionInfo.FileVersion -ne '1.3.1.0' -or $exe.VersionInfo.ProductVersion -ne '1.3.1' -or
     $exe.VersionInfo.ProductName -ne '牛马备忘录') {
-    throw 'This installer requires the Niuma Memo v1.3 release build.'
+    throw 'This installer requires the Niuma Memo v1.3.1 release build.'
 }
 
 # Windows Installer archive format. Use CP936 explicitly even on English Windows.
@@ -78,7 +78,7 @@ LICENSE.txt AppLicense
         try {
             $summary.Property(1) = [int16]936
             $summary.Property(2) = 'Installation Database'
-            $summary.Property(3) = '牛马备忘录 v1.3'
+            $summary.Property(3) = '牛马备忘录 v1.3.1'
             $summary.Property(4) = 'Niuma Memo'
             $summary.Property(7) = 'Intel;2052'
             $summary.Property(9) = [guid]::NewGuid().ToString('B').ToUpperInvariant()
@@ -96,8 +96,8 @@ Property|Property
 ProductName|牛马备忘录
 ProductLanguage|2052
 Manufacturer|Niuma Memo
-ProductVersion|1.3.0
-ProductCode|{6C1DDFC1-E870-4418-BD95-CF116B37460F}
+ProductVersion|1.3.1
+ProductCode|{DC3D79DD-C8FB-44D2-AF97-5C2400FC53EE}
 UpgradeCode|{4EA78C16-4707-42FC-A61F-0025F3F83184}
 SecureCustomProperties|OLDERPRODUCTS;NEWERPRODUCTS
 ARPPRODUCTICON|Niuma.ico
@@ -108,8 +108,8 @@ ARPNOMODIFY|1
 UpgradeCode|VersionMin|VersionMax|Language|Attributes|Remove|ActionProperty
 s38|S20|S20|S255|i4|S255|s72
 Upgrade|UpgradeCode|VersionMin|VersionMax|Language|Attributes
-{4EA78C16-4707-42FC-A61F-0025F3F83184}||1.3.0||0||OLDERPRODUCTS
-{4EA78C16-4707-42FC-A61F-0025F3F83184}|1.3.0|||2||NEWERPRODUCTS
+{4EA78C16-4707-42FC-A61F-0025F3F83184}||1.3.1||0||OLDERPRODUCTS
+{4EA78C16-4707-42FC-A61F-0025F3F83184}|1.3.1|||2||NEWERPRODUCTS
 '@
         Import-MsiTable @'
 Condition|Description
@@ -155,7 +155,7 @@ InstallMarker|1|Software\NiumaMemo|InstalledVersion|[ProductVersion]|Program
 File|Component_|FileName|FileSize|Version|Language|Attributes|Sequence
 s72|s72|l255|i4|S72|S20|I2|i4
 File|File
-AppExe|Program|LIGHTN~1.EXE¦LightNote.exe|$($exe.Length)|1.3.0.0||16896|1
+AppExe|Program|LIGHTN~1.EXE¦LightNote.exe|$($exe.Length)|1.3.1.0||16896|1
 AppConfig|Program|LIGHTN~1.CON¦LightNote.exe.config|$($config.Length)|||16896|2
 AppLicense|Program|LICENSE.txt|$($license.Length)|||16896|3
 "@

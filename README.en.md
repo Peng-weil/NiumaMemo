@@ -1,15 +1,19 @@
 <p align="center"><img src="docs/icon.svg" width="78" height="78" alt="Niuma Memo icon"></p>
 <h1 align="center">Niuma Memo · 牛马备忘录</h1>
-<p align="center">A Windows sticky note for today’s tasks and next month’s deadlines.</p>
-<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi"><strong>Download v1.3 installer</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip">Portable ZIP</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3">Release notes</a> · <a href="README.md">简体中文</a></p>
-
-Type “新建一个设计项目，年前交初稿（评审A7）” and press Enter. Review the Design project and due date, then click 确认添加. The task appears as 交初稿 (submit the draft) with two tags, 春节前 (before Spring Festival) and 评审A7 (review A7).
-
-**New in v1.3**　Set custom schedules and record the day you actually finished a task. Click a task title to edit it in the same form you used to create it. Tasks without deadlines have their own group.
+<p align="center">A Windows desktop sticky note for tasks, project deadlines and a record of completed work. Your data stays on your PC by default.</p>
+<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3.1/NiumaMemo-v1.3.1-Setup.msi"><strong>Download v1.3.1 installer</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3.1/NiumaMemo-v1.3.1-Portable.zip">Portable ZIP</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3.1">Release notes</a> · <a href="README.md">简体中文</a></p>
 
 **The interface and date parser use Simplified Chinese.** This page explains the controls in English.
 
-![Reviewing a task in the light theme and viewing tasks grouped by project in the dark theme.](docs/tasks.png)
+Type “新建一个设计项目，年前交初稿（评审A7）” and press Enter. Review the Design project and due date, then click 确认添加. The task appears as 交初稿 (submit the draft) with two tags, 春节前 (before Spring Festival) and 评审A7 (review A7).
+
+## What’s new in v1.3.1
+
+- **Review completed work.** Completed tasks and plans stay in 已完成 (Completed), most recent first, with gray strikethrough text. Right-click and select 删除已完成任务 to remove one. For recurring tasks, choose the date you checked them off in the calendar.
+- **Switch views in one click.** Choose 按日期 (By date) to see upcoming deadlines or 按项目 (By project) to group tasks. Drag project tabs left or right to reorder groups. Drag a task’s title or description up or down to move the whole row within a group. Press `Esc` to cancel a drag.
+- **Add details below the title.** Short tasks fit on one line. Longer ones can split at a natural pause. The list uses regular Windows system fonts. Click a title or description to edit it, or choose ＋ 说明 to add details.
+
+<p align="center"><img src="docs/edit-task.png" width="48%" alt="Editing a task to finish a draft and adding a note to start the first review on Wednesday"> <img src="docs/tasks.png" width="48%" alt="Tasks grouped by project in the dark theme, with completed work crossed out in gray"></p>
 
 ## Get started
 
@@ -21,9 +25,13 @@ Skip the tour at any time or replay it from **… → 使用指引** (Guide). It
 2. **Group by project.** Use 项目 beside the input box to create a project. Notes share project names and colors. Each note keeps its own tasks, text and drafts.
 3. **Plan in stages.** Select 分阶段任务 at the bottom left. Set an overall deadline, then give each step its own due date. Plans open expanded. Checking the last step completes the plan. Uncheck any step to reopen it.
 
-**Review and edit.** Check the project, dates, repeat settings and tags before saving. Press Enter in the title field to save or Esc to return to the draft. Plain tasks go straight into the list. Click a title or right-click and choose 编辑任务 (Edit task), then select 更新任务 (Update task). One-off tasks without a deadline stay in 未设截止日期 until you finish them.
-
 ![An expanded plan with all its steps, and an editor with three deadlines.](docs/stages.png)
+
+**Review and edit.** Check the project, dates, repeat settings and tags before saving. Press Enter in the title field to save or `Esc` to return to the draft. Plain tasks can go straight into the list. Select 更新任务 (Update task) to save edits.
+
+**Restore the sort order.** After dragging rows, click either view button again to restore due date order within groups. In date view, one-off tasks without a deadline stay in 未设截止日期 until you finish them.
+
+**Keep notes.** Switch to 笔记 for meeting notes. Press `Ctrl + Shift + N` for a separate note and click its name to rename it. To find a hidden note, right-click the tray icon and choose 便签列表.
 
 ## Recurring tasks
 
@@ -31,11 +39,9 @@ Try “每隔两周换一次猫砂” (change the cat litter every two weeks). I
 
 “每周一、周五洗猫碗” schedules a task for Mondays and Fridays. Choose 重复 → 自定义重复 to adjust the interval and weekdays. These schedules work offline without AI. [Task and schedule guide in Chinese](docs/task-fields.md)
 
-Switch to 笔记 for meeting notes. Press `Ctrl + Shift + N` for a separate note and click its name to rename it. To find a hidden note, right-click the tray icon and choose 便签列表.
-
 ## Switch between two PCs
 
-Upgrade both PCs to v1.3 before syncing. Older versions cannot read archives with new fields. Click the green check at the bottom right or open **… → 存档与同步** (Archives and sync). **The check means your changes are saved locally. Sync manually when switching PCs.**
+We recommend using v1.3.1 on both PCs. Click the green check at the bottom right or open **… → 存档与同步** (Archives and sync). **The check means your changes are saved locally. Sync manually when switching PCs.**
 
 1. **At work**, select 创建存档 (Create archive) and save the `.niuma` file on a USB drive. You can set a password.
 2. **At home**, select 选择存档 (Choose archive), open the same file, check the proposed changes and click 合并并使用 (Merge and use).
@@ -55,16 +61,21 @@ For 64-bit Windows 10 / 11 with .NET Framework 4.8. Choose one edition. Each use
 
 | Download | Open the app | Default data directory |
 | --- | --- | --- |
-| [Installer MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi) | Double-click the MSI, then open 牛马备忘录 from Start | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
-| [Portable ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip) | Extract to a writable folder and run `LightNote.exe` | `Data` beside the executable |
+| [Installer MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3.1/NiumaMemo-v1.3.1-Setup.msi) | Double-click the MSI, then open 牛马备忘录 from Start | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
+| [Portable ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3.1/NiumaMemo-v1.3.1-Portable.zip) | Extract to a writable folder and run `LightNote.exe` | `Data` beside the executable |
 
-**Upgrading from v1.0, v1.0.1, v1.1 or v1.2?** Right-click the tray icon, choose 退出 (Exit) and copy the entire `Data` folder somewhere safe. Run the new MSI or extract the portable ZIP into the existing folder, keeping `Data`. On first launch, v1.3 upgrades the data format automatically. Older versions cannot read the new format. Use your pre-upgrade backup if you need to go back.
+**Before upgrading**, right-click the tray icon, choose 退出 (Exit) and copy the entire `Data` folder somewhere safe. Run the new MSI or extract the portable ZIP into the existing folder, keeping `Data`.
 
-The v1.3 binaries are unsigned. Download from the [release page](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3) and compare the file hash with [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/SHA256SUMS.txt). Uninstalling through Windows Settings preserves your data directory.
+- **From v1.3**, keep using your existing data and archives. The file formats are unchanged.
+- **From v1.2 or earlier**, the app upgrades your data on first launch. Older versions cannot read the new format. Use your pre-upgrade backup if you need to go back.
+
+The v1.3.1 binaries are unsigned. Download from the [release page](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3.1) and compare the file hash with [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3.1/SHA256SUMS.txt). Uninstalling through Windows Settings preserves your data directory.
 
 ### Optional AI recognition
 
-No account or API key is required. To enable AI, open 智能识别 and supply your own DeepSeek, Qwen or Zhipu GLM key. No key is included. Windows protects saved model settings under the current user account. Configure them again on a new computer.
+Common dates, repeat schedules and splitting long text into a title and description all work offline. With AI enabled, you may also see a shorter title suggestion for a new task. Edit it or click 用完整正文 (Use full text) before saving. Opening the list formats existing tasks locally.
+
+To enable AI, open 智能识别 and supply your own DeepSeek, Qwen or Zhipu GLM key. No key is included. Windows protects saved model settings under the current user account. Configure them again on a new computer.
 
 Once configured, automatic recognition sends the current input or its extracted task text, the reference date and extraction instructions to the selected provider. The request goes out before you confirm. Click 跳过 to review the local result without waiting. Uncheck 自动识别任务和指令 for manual requests. 测试连接 sends a fixed example. The provider may charge for requests. Avoid sending sensitive information. Stage dates are parsed locally.
 

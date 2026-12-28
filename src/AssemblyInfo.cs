@@ -4,4 +4,4 @@ using System.Reflection;
 [assembly: AssemblyProduct("牛马备忘录")]
 [assembly: AssemblyVersion("1.3.1.0")]
 [assembly: AssemblyFileVersion("1.3.1.0")]
-[assembly: AssemblyInformationalVersion("1.3.1-preview.2")]
+[assembly: AssemblyInformationalVersion("1.3.1")]
