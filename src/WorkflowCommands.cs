@@ -132,7 +132,8 @@ namespace LightNote
                     case "renameTask":
                         if (String.IsNullOrWhiteSpace(c.Value)) throw new ArgumentException("请填写新的任务名称");
                         heading = "任务改名"; button = "保存"; summary += "\n→  " + c.Value;
-                        change = delegate { service.Rename(task, c.Value); };
+                        var caption = TaskCaption.Read(title);
+                        change = delegate { service.Rename(task, caption.Compose(c.Value, caption.Detail)); };
                         break;
                     case "move":
                         var destination = flow.Project;
@@ -201,7 +202,8 @@ namespace LightNote
                 return lastAdded;
             }
             // Never infer the target by ordinal or substring, even when a filter hides a duplicate.
-            var hits = controller.Store.TasksFor(owner.Note.Id).Where(t => InputWorkflow.Same(t.Text, name) &&
+            var hits = controller.Store.TasksFor(owner.Note.Id).Where(t =>
+                (InputWorkflow.Same(t.Text, name) || InputWorkflow.Same(TaskCaption.Read(t.Text).Title, name)) &&
                 Planner.IsPending(t, owner.SelectedDay)).Take(2).ToArray();
             if (hits.Length != 1)
                 throw new ArgumentException(hits.Length == 0 ? "本页找不到这条待办，请核对完整名称" : "本页有同名待办，请在列表中操作");

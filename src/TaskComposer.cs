@@ -280,7 +280,7 @@ namespace LightNote
             foreach (DraftRow row in rows)
             {
                 row.Plate.Background = Ui.Brush(p.Key == "dark" ? "#272729" : "#FFFFFF");
-                row.Input.Foreground = Ui.Brush(p.Ink); row.Input.FontFamily = new FontFamily(owner.Note.Font + ", Microsoft YaHei UI");
+                row.Input.Foreground = Ui.Brush(p.Ink); row.Input.FontFamily = Ui.TaskFont(owner.Note);
                 row.Input.FontSize = Math.Max(13, Math.Min(18, owner.Note.FontSize - 1));
                 row.Hint.Foreground = Ui.Brush(p.Muted);
                 row.Date.Foreground = row.Repeat.Foreground = Ui.Brush(p.Muted);

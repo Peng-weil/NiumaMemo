@@ -35,6 +35,8 @@ namespace LightNote
         readonly Action close;
         readonly Action<string, DateTime, string, List<PlanStage>> commit;
         readonly Entry main;
+        readonly TaskCaption caption;
+        readonly TextBox description;
         readonly List<Entry> entries = new List<Entry>();
         readonly StackPanel lines = new StackPanel();
         readonly Grid actions, discard;
@@ -77,14 +79,38 @@ namespace LightNote
             Put(head, project, 1); RefreshProject();
             Put(head, Ui.IconButton("close", "关闭分阶段任务", p.Muted, close), 2);
             Place(head, 0);
-            main = MakeEntry(null, title, due);
+            // Keep notes out of the date parser, including while splitting an
+            // existing task that mentions dates in its supporting paragraph.
+            if (existingTask) caption = TaskCaption.Read(title);
+            main = MakeEntry(null, caption == null ? title : caption.Title, due);
             main.Label = calendarLabel; ShowDate(main);
-            Place(main.Row, 1);
+            var taskFields = new StackPanel();
+            taskFields.Children.Add(main.Row);
+            RowDefinitions[1].Height = GridLength.Auto;
+            Place(taskFields, 1);
 
             var label = Columns(0, 79, 24);
             var stageLabel = new StackPanel { Orientation = Orientation.Horizontal };
             stageLabel.Children.Add(Ui.Text("执行阶段", 11.5, p.Muted));
             if (existingTask) stageLabel.Children.Add(TagButton(initialTags ?? new List<MemoTag>()));
+            description = Ui.Input("总任务说明", caption == null ? "" : caption.Detail, 12, p.Ink);
+            description.FontFamily = main.Text.FontFamily;
+            description.TextWrapping = TextWrapping.Wrap;
+            description.MaxLines = compact ? 1 : 2;
+            description.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            description.Padding = new Thickness(6, 2, 6, 2);
+            description.ToolTip = "任务说明 · 不参与日期识别";
+            description.TextChanged += delegate { Change(); };
+            var notes = new Border { Child = description, BorderThickness = new Thickness(1),
+                BorderBrush = Ui.Brush(p.Line), CornerRadius = new CornerRadius(4),
+                Visibility = description.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible };
+            taskFields.Children.Add(notes);
+            var showNotes = Small("＋ 说明", "添加总任务说明", delegate { notes.Visibility = Visibility.Visible; description.Focus(); });
+            showNotes.Click += delegate { showNotes.Visibility = Visibility.Collapsed; };
+            showNotes.Visibility = notes.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
+            showNotes.MinHeight = 20; showNotes.FontSize = 11;
+            showNotes.Padding = new Thickness(3, 0, 3, 0);
+            stageLabel.Children.Add(showNotes);
             Put(label, stageLabel, 0);
             var dateLabel = Ui.Text("截止日期", 11.5, p.Muted);
             dateLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -244,6 +270,8 @@ namespace LightNote
             e.Row.Height = root ? 37 : owner.Height < 350 ? 33 : 36;
             var field = new Grid { Margin = new Thickness(1, 0, 1, 0) };
             var text = Ui.Input(root ? "总任务" : "阶段名称", value ?? "", root ? 13.5 : 13, p.Ink);
+            text.FontFamily = Ui.TaskFont(owner.Note);
+            if (root && owner.Note.Bold) text.FontWeight = FontWeights.Bold;
             e.Text = text; text.VerticalContentAlignment = VerticalAlignment.Center;
             if (stage != null && stage.Done) text.Foreground = Ui.Brush(p.Muted);
             var hint = Ui.Text(root ? "总任务，可带截止日期" : entries.Count == 0 ? "如 这周日完成构思" : "阶段名称", 12.5, p.Muted);
@@ -361,7 +389,7 @@ namespace LightNote
             e.Row.BringIntoView();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (e.Text.IsKeyboardFocused) e.Row.BringIntoView(); }));
         }
-        internal void Start(string stageId)
+        internal void Start(string stageId, bool focusDetail = false)
         {
             // Older forms kept date phrases in the name even after the calendar
             // was set. Only move a phrase out if it matches the saved date exactly.
@@ -380,6 +408,10 @@ namespace LightNote
             UpdateConflict();
             var row = entries.FirstOrDefault(e => e.Stage.Id == stageId);
             if (row != null) { Pick(row); return; }
+            if (focusDetail && description.Text.Length > 0)
+            {
+                description.Focus(); description.CaretIndex = description.Text.Length; return;
+            }
             var first = String.IsNullOrWhiteSpace(main.Text.Text) ? main : entries.FirstOrDefault(e => !e.Stage.Done) ?? main;
             FocusEntry(first);
         }
@@ -535,7 +567,10 @@ namespace LightNote
                 result.Add(stage);
             }
             if (result.Count == 0) { Error("请至少添加一个阶段。"); FocusEntry(entries[0]); return; }
-            try { commit(main.Text.Text.Trim(), main.Due.Value, projectId, result); }
+            string title = main.Text.Text.Trim();
+            if (caption != null) title = caption.Compose(title, description.Text);
+            else if (!String.IsNullOrWhiteSpace(description.Text)) title += "\n" + description.Text.Trim();
+            try { commit(title, main.Due.Value, projectId, result); }
             catch (ArgumentException ex) { Error(ex.Message); }
         }
     }

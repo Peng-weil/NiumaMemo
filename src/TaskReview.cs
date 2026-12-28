@@ -76,6 +76,8 @@ namespace LightNote
         readonly RepeatBasis basis;
         readonly TextBlock dateCaption, preview, error;
         internal readonly TextBox TitleField;
+        internal readonly TextBox DetailField;
+        readonly TaskCaption caption;
         string projectId, oneOffDue, rule;
         DateTime start;
         List<MemoTag> tags;
@@ -83,7 +85,7 @@ namespace LightNote
 
         internal TaskReview(NoteWindow owner, NoteStore store, Palette p, DateTime reference, string original,
             TaskDraft prepared, Project pending, string status, Action<TaskDraft> submit, Action cancel,
-            PlannerTask existing = null)
+            PlannerTask existing = null, string headline = null)
         {
             this.owner = owner; this.store = store; this.palette = p; this.reference = reference;
             this.existing = existing;
@@ -121,17 +123,59 @@ namespace LightNote
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             SetRow(viewport, 1); Children.Add(viewport);
 
-            TitleField = Ui.Input("确认任务标题", prepared.Text, 14, p.Ink);
+            caption = TaskCaption.Read(prepared.Text, editing ? null : headline);
+            TitleField = Ui.Input("确认任务标题", caption.Title, 14, p.Ink);
+            TitleField.FontFamily = Ui.TaskFont(owner.Note);
+            TitleField.FontWeight = owner.Note.Bold ? FontWeights.Bold : FontWeights.Normal;
             TitleField.TextWrapping = TextWrapping.Wrap;
             TitleField.MaxLines = 3;
             TitleField.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             TitleField.ToolTip = editing ? "修改任务标题 · 回车更新任务" : "修改任务标题 · 回车确认添加";
-            var title = new Border { Child = TitleField, MinHeight = 33, CornerRadius = new CornerRadius(5),
+            var textPanel = new StackPanel();
+            var firstLine = new DockPanel();
+            textPanel.Children.Add(firstLine);
+            DetailField = Ui.Input("任务说明", caption.Detail, 12.5, p.Ink);
+            DetailField.FontFamily = TitleField.FontFamily;
+            DetailField.AcceptsReturn = true;
+            DetailField.TextWrapping = TextWrapping.Wrap;
+            DetailField.MaxLines = 5;
+            DetailField.MinHeight = 21;
+            DetailField.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            DetailField.ToolTip = "补充任务要求或备注，留空可移除说明";
+            var notes = new Border { BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = Ui.Brush(p.Line),
+                Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(0, 4, 0, 0), Child = DetailField,
+                Visibility = caption.Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible };
+            textPanel.Children.Add(notes);
+            var addDetail = Ui.Button("＋ 说明", "添加任务说明", delegate {
+                notes.Visibility = Visibility.Visible;
+                DetailField.Focus();
+            });
+            addDetail.MinHeight = 21; addDetail.Padding = new Thickness(4, 0, 0, 0);
+            addDetail.FontSize = 11.5; addDetail.Foreground = Ui.Brush(p.Muted);
+            addDetail.Visibility = caption.Detail.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            addDetail.Click += delegate { addDetail.Visibility = Visibility.Collapsed; };
+            DockPanel.SetDock(addDetail, Dock.Right); firstLine.Children.Add(addDetail);
+            if (caption.Suggested)
+            {
+                var reset = Ui.Button("用完整正文", "不用 AI 短标题", delegate {
+                    TitleField.Text = prepared.Text; DetailField.Clear();
+                    notes.Visibility = Visibility.Collapsed; addDetail.Visibility = Visibility.Visible;
+                    TitleField.Focus(); TitleField.SelectAll();
+                });
+                reset.ToolTip = "用识别后的完整正文替换标题和说明";
+                reset.Foreground = Ui.Brush(p.Muted); reset.FontSize = 11.5;
+                reset.MinHeight = 21; reset.Padding = new Thickness(4, 0, 0, 0);
+                reset.Click += delegate { reset.Visibility = Visibility.Collapsed; };
+                TitleField.TextChanged += delegate { reset.Visibility = Visibility.Collapsed; };
+                DetailField.TextChanged += delegate { reset.Visibility = Visibility.Collapsed; };
+                DockPanel.SetDock(reset, Dock.Right); firstLine.Children.Add(reset);
+            }
+            firstLine.Children.Add(TitleField);
+            var title = new Border { Child = textPanel, MinHeight = 33, CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 0, 4),
                 Background = Ui.Brush(p.Key == "dark" ? "#272729" : "#FFFFFF"),
                 BorderThickness = new Thickness(1), BorderBrush = Ui.Brush(p.Line) };
-            TitleField.GotKeyboardFocus += delegate { title.BorderBrush = Ui.Brush(p.Muted); };
-            TitleField.LostKeyboardFocus += delegate { title.BorderBrush = Ui.Brush(p.Line); };
+            title.IsKeyboardFocusWithinChanged += delegate { title.BorderBrush = Ui.Brush(title.IsKeyboardFocusWithin ? p.Muted : p.Line); };
             fields.Children.Add(title);
 
             project = Field(fields, Ui.Text("所属项目", 12, p.Muted), "确认任务项目", PickProject);
@@ -155,7 +199,7 @@ namespace LightNote
             fields.Children.Add(preview);
             labels = Field(fields, Ui.Text("标签", 12, p.Muted), "确认任务标签", EditTags);
 
-            if (!editing || (!String.IsNullOrWhiteSpace(original) && original.Trim() != prepared.Text))
+            if ((!editing && caption.Detail.Length == 0) || (!String.IsNullOrWhiteSpace(original) && original.Trim() != prepared.Text))
             {
                 var source = Ui.Text("原句  " + original, 11.5, p.Muted);
                 source.TextWrapping = TextWrapping.Wrap;
@@ -444,8 +488,8 @@ namespace LightNote
         {
             if (submitting) return;
             if (!validSchedule) { date.Focus(); return; }
-            string text = TitleField.Text.Trim();
-            if (text.Length == 0) { ShowError("请填写任务标题"); TitleField.Focus(); return; }
+            if (String.IsNullOrWhiteSpace(TitleField.Text)) { ShowError("请填写任务标题"); TitleField.Focus(); return; }
+            string text = caption.Compose(TitleField.Text, DetailField.Text);
             string due = Due;
             var acceptedTags = MemoTag.ForDate(tags, due);
             var prior = prepared.Insight;

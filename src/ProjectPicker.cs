@@ -166,9 +166,11 @@ namespace LightNote
             line.Children.Add(label);
             foreach (bool byProject in new[] { false, true })
             {
-                bool picked = selected == null && note.GroupByProject == byProject && !note.ManualDeadlineOrder;
-                string name = byProject ? "按项目" : "按时间";
+                if (byProject && controller.Store.Projects.Count == 0) continue;
+                bool picked = selected == null && ProjectOrder.Grouped(note, controller.Store) == byProject && !note.ManualDeadlineOrder;
+                string name = byProject ? "按项目" : "按日期";
                 var button = Ui.Button(name, name + "分组", delegate { group(byProject); });
+                AutomationProperties.SetItemStatus(button, picked ? "已选" : "未选");
                 button.ToolTip = byProject ? "按顶部项目顺序分组，恢复组内按截止日期排序" :
                     "按今日待办、近期截止、长期任务和未设截止日期分组，恢复按截止日期排序";
                 button.Padding = new Thickness(7, 1, 7, 1); button.Height = button.MinHeight = 24;

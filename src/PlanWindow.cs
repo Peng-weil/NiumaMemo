@@ -54,7 +54,7 @@ namespace LightNote
             return true;
         }
 
-        internal void EditPlan(PlannerTask task, string stageId = null, TaskDraft command = null, string planText = null)
+        internal void EditPlan(PlannerTask task, string stageId = null, TaskDraft command = null, string planText = null, bool focusDetail = false)
         {
             if (task != null && (task.NoteId != Note.Id || task.Done || task.Repeat != null || !controller.Store.PlannerTasks.Contains(task))) return;
             if (task != null) { controller.CancelRecognition(task); RefreshPlanner(); }
@@ -128,7 +128,7 @@ namespace LightNote
                 }, initial, pending, existingTask: task != null, initialTags: originalTags);
             ShowOverlay(editor, 410, quickAction);
             planEditor = editor;
-            editor.Start(stageId);
+            editor.Start(stageId, focusDetail);
         }
 
     }

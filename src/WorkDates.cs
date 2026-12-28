@@ -20,9 +20,37 @@ namespace LightNote
         {
             return tasks.OrderBy(Deadline).ThenBy(t => t.MonthOnly).ThenBy(t => t.Tentative);
         }
+        // The calendar still records exact days. The board also keeps completed
+        // one-off tasks and plans in view until the user reopens or deletes them.
+        // An exact tick from a former series retains its own date and controls.
+        static string FinishedKey(PlannerTask task, string viewed)
+        {
+            if (Planner.DoneOn(task, viewed)) return viewed;
+            return task.Done && !String.IsNullOrEmpty(task.CompletedOn) &&
+                String.CompareOrdinal(task.CompletedOn, viewed) < 0 ? task.CompletedOn : null;
+        }
+        internal static DateTime? FinishedOn(PlannerTask task, DateTime day)
+        {
+            var key = FinishedKey(task, Planner.DateKey(day));
+            DateTime actual;
+            return Planner.TryDate(key, day, out actual) ? (DateTime?)actual : null;
+        }
+        internal static bool ShowsFinalCompletion(PlannerTask task, DateTime day)
+        {
+            return task.Done && task.CompletedOn != null && task.CompletedOn == FinishedKey(task, Planner.DateKey(day));
+        }
+        internal static DateTime? PreviousCheckIn(PlannerTask task, DateTime day)
+        {
+            if (task.Repeat == null || task.CompletedDays == null) return null;
+            string key = Planner.DateKey(day), last = null;
+            foreach (var date in task.CompletedDays)
+                if (String.CompareOrdinal(date, key) < 0 && String.CompareOrdinal(date, last) > 0) last = date;
+            DateTime previous;
+            return Planner.TryDate(last, day, out previous) ? (DateTime?)previous : null;
+        }
         public static WorkGroup Group(PlannerTask task, DateTime day)
         {
-            if (Planner.DoneOn(task, day)) return WorkGroup.Finished;
+            if (FinishedKey(task, Planner.DateKey(day)) != null) return WorkGroup.Finished;
             DateTime? due = task.ActionDate;
             if (!due.HasValue) return task.Repeat == null ? WorkGroup.Undated : WorkGroup.Daily;
             if (task.MonthOnly && due.Value.Year == day.Year && due.Value.Month == day.Month) return WorkGroup.Soon;
@@ -84,12 +112,16 @@ namespace LightNote
         }
         public static Dictionary<WorkGroup, List<PlannerTask>> ForDay(NoteStore store, DateTime day, string filter = null, string noteId = null)
         {
+            string key = Planner.DateKey(day);
+            var finished = store.TasksFor(noteId).Where(t => !String.IsNullOrWhiteSpace(t.Text))
+                .Select(t => new { Task = t, On = FinishedKey(t, key) }).Where(x => x.On != null)
+                .OrderByDescending(x => x.On, StringComparer.Ordinal).ThenBy(x => x.Task.Order).Select(x => x.Task);
             var groups = new Dictionary<WorkGroup, List<PlannerTask>> {
                 { WorkGroup.Daily, new List<PlannerTask>() },
                 { WorkGroup.Soon, new List<PlannerTask>() },
                 { WorkGroup.Later, new List<PlannerTask>() },
                 { WorkGroup.Undated, new List<PlannerTask>() },
-                { WorkGroup.Finished, Planner.Completed(store, day, noteId) }
+                { WorkGroup.Finished, finished.ToList() }
             };
             // The two lists share a stored order but only scheduled routines
             // belong in today's work. Keep existing records and order intact.

@@ -37,7 +37,7 @@ namespace LightNote
             AutomationProperties.SetAutomationId(stageToggle, "StageToggle");
             Grid.SetColumn(stageToggle, 4); row.Children.Add(stageToggle);
             stagePanel = new StackPanel { Margin = new Thickness(1, 0, 0, 3) };
-            Grid.SetRow(stagePanel, 1); Grid.SetColumn(stagePanel, 1); Grid.SetColumnSpan(stagePanel, 4);
+            Grid.SetRow(stagePanel, 2); Grid.SetColumn(stagePanel, 1); Grid.SetColumnSpan(stagePanel, 4);
             row.Children.Add(stagePanel);
         }
 
@@ -46,7 +46,7 @@ namespace LightNote
             activeStep = null;
             stagePanel.Children.Clear();
             // A check-in from a former repeating schedule is independent of the plan.
-            bool plan = Task.HasStages && (!finished || Task.CompletedOn == Planner.DateKey(day));
+            bool plan = Task.HasStages && (!finished || WorkDates.ShowsFinalCompletion(Task, day));
             check.Visibility = plan ? Visibility.Collapsed : Visibility.Visible;
             stageToggle.Visibility = progress.Visibility = plan ? Visibility.Visible : Visibility.Collapsed;
             stagePanel.Visibility = plan && stagesOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -72,6 +72,7 @@ namespace LightNote
                 index.FontFamily = Ui.Figures; index.Margin = new Thickness(7, 0, 8, 0);
                 caption.Children.Add(index);
                 var name = Ui.Text(stage.Text, 12.5, stage.Done || finished ? p.Muted : p.Ink);
+                name.FontFamily = label.FontFamily;
                 name.TextWrapping = TextWrapping.Wrap;
                 if (stage.Done) name.TextDecorations = TextDecorations.Strikethrough;
                 if (next == stage && !finished)

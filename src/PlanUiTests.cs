@@ -90,6 +90,9 @@ namespace LightNote
                 tick("完成阶段：完成构思");
                 check(board.EarliestLabel == "最早 1.3" && task.NextStage.Text == "完成初稿" && !task.Done, "勾选当前阶段即切换到初稿并更新待办日期");
                 check(countSteps() == 3 && Visible<TextBlock>(view).Any(t => t.Text == "1/3"), "切换阶段后继续展开并更新进度");
+                check(Visible<TextBlock>(view).Any(t => t.Text == "完成构思" && IsStruck(t)) &&
+                    Visible<TextBlock>(view).Any(t => t.Text == "完成初稿" && !IsStruck(t)),
+                    "只划掉已勾选的阶段，后续阶段保持正常");
                 click("修改阶段日期：完成初稿"); click("关闭日期选择");
                 field("阶段名称 2").Text = "不保存的修改"; click("关闭分阶段任务"); click("放弃计划更改");
                 check(task.Stages[1].Text == "完成初稿" && task.Stages[0].Done, "编辑阶段后放弃修改，原内容和完成状态保持不变");
@@ -103,6 +106,8 @@ namespace LightNote
                 board.Reveal(task); layout(); tick("取消完成阶段：完成构思");
                 check(!task.Done && !task.Stages[0].Done && task.Stages[2].Done && board.EarliestLabel == "最早 12.27",
                     "已完成中取消任一阶段后，恢复对应日期和进度");
+                check(Visible<TextBlock>(view).Any(t => t.Text == "完成构思" && !IsStruck(t)) &&
+                    Visible<TextBlock>(view).Any(t => t.Text == "定稿" && IsStruck(t)), "取消单个阶段的勾选仅移除对应删除线");
                 click("分阶段任务");
                 var data = new DataObject(DataFormats.UnicodeText, "1.10号前上交材料\r\n这周日之前整理清单\n下周日之前复核内容");
                 field("总任务").RaiseEvent(new DataObjectPastingEventArgs(data, false, DataFormats.UnicodeText)); layout();

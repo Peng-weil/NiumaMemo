@@ -52,10 +52,10 @@ namespace LightNote
             var step = StepFor(noteId);
             if (step == null || step.Task == null) return "";
             if (step.Stage != null && step.Stage.Done && step.Task.Done)
-                return "已完成全部阶段 · " + step.Task.Text;
+                return "已完成全部阶段 · " + TaskCaption.Read(step.Task.Text).Title;
             if (step.Stage != null) return (step.Stage.Done ? "已完成阶段：" : "已重开阶段：") + step.Stage.Text;
             if (step.ActualDate != null) return step.ActualDate.Message(step.Day);
-            return (step.RemovedIndex < 0 ? "已完成：" : "已删除：") + step.Task.Text;
+            return (step.RemovedIndex < 0 ? "已完成：" : "已删除：") + TaskCaption.Read(step.Task.Text).Title;
         }
         void SetUndo(PlannerTask task, int index = -1, PlanStage stage = null, DateTime day = default(DateTime))
         {
@@ -263,6 +263,7 @@ namespace LightNote
             if ((task.DueOn == null) != (due == null)) task.Order = NextOrder(task.NoteId, due != null);
             if (scheduleChanged) ApplyRepeat(task, repeat, day, anchor);
             if (task.Text != text && task.Metric != null && !text.Contains(task.Metric)) task.Metric = null;
+            if (task.Text != text && String.IsNullOrWhiteSpace(task.OriginalText)) task.OriginalText = task.Text;
             task.Text = text;
             task.ProjectId = projectId;
             task.DueOn = due;
@@ -503,6 +504,7 @@ namespace LightNote
         }
         public void Complete(PlannerTask task, bool done, DateTime day)
         {
+            if (!done && task != null && task.Done) day = WorkDates.FinishedOn(task, day) ?? day;
             if (!store.PlannerTasks.Contains(task) || !Planner.CanToggleCompletion(task, done, day)) return;
             if (done)
             {

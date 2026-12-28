@@ -144,6 +144,7 @@ namespace LightNote
                 FrameTests.Run(root, check);
                 PanelsTests.Run(check);
                 ExperienceTests.Run(root, check);
+                ExperienceTests.TaskPresentation(root, check);
                 ExperienceTests.IndependentNotes(root, check);
                 StageTests.Run(root, check);
                 PlanDatesTests.Run(check);

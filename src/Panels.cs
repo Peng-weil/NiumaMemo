@@ -194,7 +194,9 @@ namespace LightNote
             defaults.Content = !current ? "设为新便签的默认样式" : "已设为默认  ·  撤销";
             defaults.ToolTip = !current ? "仅影响之后新建的便签" : "恢复之前的新便签默认样式";
             AutomationProperties.SetName(defaults, (string)defaults.Content);
-            sample.Foreground = Ui.Brush(palette.Ink); sample.FontFamily = new FontFamily(note.Font + ", Microsoft YaHei UI"); sample.FontSize = note.FontSize; sample.FontWeight = note.Bold ? FontWeights.Bold : FontWeights.Normal;
+            sample.Foreground = Ui.Brush(palette.Ink);
+            sample.FontFamily = note.View == "tasks" ? Ui.TaskFont(note) : new FontFamily(note.Font + ", Microsoft YaHei UI");
+            sample.FontSize = note.FontSize; sample.FontWeight = note.Bold ? FontWeights.Bold : FontWeights.Normal;
             foreach (Button swatch in swatches)
             {
                 bool selected = (string)swatch.Tag == palette.Key;

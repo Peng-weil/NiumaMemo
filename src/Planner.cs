@@ -155,7 +155,7 @@ namespace LightNote
         }
         public static bool IsRepeat(string repeat)
         { return RepeatRule.Parse(repeat) != null; }
-        static bool DoneOn(PlannerTask task, string key)
+        internal static bool DoneOn(PlannerTask task, string key)
         {
             return (task.Done && task.CompletedOn == key) || (task.CompletedDays != null && task.CompletedDays.Contains(key));
         }

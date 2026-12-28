@@ -128,6 +128,17 @@ namespace LightNote
 
         static void CheckMilestones(ModelClient client, Offline offline, Action<bool, string> check)
         {
+            const string body = "整理上周的现场勘察记录和本周的反馈，补齐全部附件";
+            const string shortTitle = "整理勘察记录和反馈";
+            offline.Reply = "{\"title\":\"" + body + "\",\"headline\":\"" + shortTitle +
+                "\",\"dateLabel\":null,\"metric\":null,\"dueOn\":null,\"tentative\":false,\"timeKind\":\"none\",\"timeText\":null}";
+            var reviewed = Analyze(client, body);
+            var copy = TaskCaption.Read(reviewed.Title, reviewed.Headline);
+            check(copy.Suggested && copy.Title == shortTitle && copy.Detail == body && offline.Body.Contains("headline"),
+                "可选短标题通过原有识别请求返回，原正文仍完整保留");
+            offline.Reply = offline.Reply.Replace(shortTitle, new string('字', 42));
+            reviewed = Analyze(client, body);
+            check(reviewed.Headline == null && reviewed.Title == body, "超长标题建议不妨碍原有字段解析");
             const string original = "里程碑7（六月份）前，更新展区布置示意图";
             // The model shortened the task, invented a tag, echoed the node
             // number as a quantity, and picked a June date already in the past.

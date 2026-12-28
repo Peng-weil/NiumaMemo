@@ -36,15 +36,15 @@ namespace LightNote
         }
 
         internal void ReviewTask(TextBox input, DateTime reference, TaskDraft prepared, Project pending,
-            string status, Action<TaskDraft, Project, Action> accept)
+            string status, Action<TaskDraft, Project, Action> accept, string headline = null)
         {
-            ShowTaskReview(input, reference, input.Text, prepared, pending, status, accept, null);
+            ShowTaskReview(input, reference, input.Text, prepared, pending, status, accept, null, headline);
         }
 
-        internal void EditTask(PlannerTask task, IInputElement back)
+        internal void EditTask(PlannerTask task, IInputElement back, bool focusDetail = false)
         {
             if (OverlayOpen || task == null || task.NoteId != Note.Id || !controller.Store.PlannerTasks.Contains(task)) return;
-            if (task.HasStages && !task.Done) { EditPlan(task); return; }
+            if (task.HasStages && !task.Done) { EditPlan(task, focusDetail: focusDetail); return; }
 
             // Edit a detached snapshot. A delayed recognition result should never
             // replace what the user is reviewing or change it after cancellation.
@@ -71,11 +71,12 @@ namespace LightNote
                             ? " · 本次待完成" : " · 下次 " + Planner.FormatDate(next.Value, "yyyy.M.d")));
                     }
                     if (!ArchiveJson.Same(task, snapshot)) controller.SaveCommand();
-                }, snapshot);
+            }, snapshot, focusDetail: focusDetail);
         }
 
         void ShowTaskReview(IInputElement back, DateTime reference, string original, TaskDraft prepared,
-            Project pending, string status, Action<TaskDraft, Project, Action> accept, PlannerTask existing)
+            Project pending, string status, Action<TaskDraft, Project, Action> accept, PlannerTask existing,
+            string headline = null, bool focusDetail = false)
         {
             // A slow reply must not displace an open picker or a different editor.
             if (OverlayOpen) return;
@@ -84,9 +85,9 @@ namespace LightNote
                 delegate(TaskDraft result) {
                     if (reviewEditor != editor || reviewPlate != null) return;
                     accept(result, editor.PendingProject, delegate { CloseOverlay(existing != null); });
-                }, delegate { if (reviewEditor == editor) CloseOverlay(true); }, existing);
+                }, delegate { if (reviewEditor == editor) CloseOverlay(true); }, existing, headline);
             reviewEditor = editor;
-            ShowOverlay(editor, 390, back, editor.TitleField);
+            ShowOverlay(editor, 390, back, focusDetail && editor.DetailField.Text.Length > 0 ? editor.DetailField : editor.TitleField);
         }
     }
 
@@ -139,7 +140,7 @@ namespace LightNote
                     // through recognition again, even when the provider is enabled.
                     var accepted = new SubmittedTask { Source = result, Prepared = result, ReferenceDay = item.ReferenceDay };
                     FinishSubmission(new[] { row }, false, new List<SubmittedTask> { accepted }, projects, added);
-                });
+                }, row.Model == null ? null : row.Model.Headline);
         }
     }
 }

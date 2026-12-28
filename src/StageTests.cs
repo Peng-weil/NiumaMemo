@@ -135,7 +135,10 @@ namespace LightNote
             reopened.Normalize();
             check(reopened.ClosedEarly && Planner.DoneOn(reopened, confirmed) && !reopened.Stages[1].Done,
                 "旧版提前关闭的计划保留原完成日和未勾选的阶段");
-            oldService.Complete(reopened, false, confirmed);
+            check(WorkDates.ShowsFinalCompletion(reopened, confirmed.AddDays(10)) &&
+                WorkDates.FinishedOn(reopened, confirmed.AddDays(10)) == confirmed,
+                "旧版提前关闭的计划跨日保留原阶段与完成日");
+            oldService.Complete(reopened, false, confirmed.AddDays(10));
             check(!reopened.Done && reopened.CompletedOn == null && reopened.NextStage == reopened.Stages[1] &&
                 reopened.Stages.Count(s => s.Done) == 3, "重开旧版提前关闭的计划时保留所有阶段进度");
             service.Remove(plan); service.RemoveProject(research);

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace LightNote
@@ -53,7 +54,8 @@ namespace LightNote
                 };
                 window.ShowTasks(day); layout();
                 var board = Visible<PlannerBoard>(view).Single();
-                Func<IEnumerable<PlannerTask>> tasks = () => Visible<TaskRowView>(board).Select(r => r.Task);
+                Func<IEnumerable<PlannerTask>> tasks = () => Visible<TaskRowView>(board)
+                    .Where(r => r.Group != WorkGroup.Finished).Select(r => r.Task);
                 check(!note.GroupByProject && tasks().SequenceEqual(new[] { early, late, first, second, free }) &&
                     Visible<TextBlock>(board).Any(t => t.Text == "未设截止日期") &&
                     !Visible<TextBlock>(board).Any(t => t.Text == "今日待办" || t.Text == "当日待办"),
@@ -62,15 +64,30 @@ namespace LightNote
                 var left = Visible<Button>(bar).Single(x => a.Id.Equals(x.Tag));
                 var right = Visible<Button>(bar).Single(x => b.Id.Equals(x.Tag));
                 var center = left.TranslatePoint(new Point(left.ActualWidth / 2, 12), bar);
+                const string date = "全部任务按日期排序", project = "全部任务按项目排序";
+                Func<string, Button> mode = name => Visible<Button>(bar).Single(x => AutomationProperties.GetName(x) == name);
+                var viewport = Visible<ScrollViewer>(bar).Single();
+                var rightEdge = right.TranslatePoint(new Point(right.ActualWidth, 12), viewport).X;
                 check(bar.DropTarget(right, center) == left && bar.DropTarget(left, center) == null &&
                     bar.DropTarget(right, new Point(center.X, bar.ActualHeight + 20)) == null &&
-                    Visible<TextBlock>(bar).Any(x => x.Text == "按时间"),
+                    rightEdge <= viewport.ActualWidth && AutomationProperties.GetItemStatus(mode(date)) == "已选" &&
+                    mode(project).TranslatePoint(new Point(mode(project).ActualWidth, 12), bar).X <= bar.ActualWidth + 1,
                     "最窄视图也能在两个长项目名间拖动，原地及移出项目栏无效");
+                var start = right.TranslatePoint(new Point(7, 11), bar);
+                bar.BeginPress(right, start); bar.Track(center); layout();
+                var floating = Visible<Border>(bar).Single(x => AutomationProperties.GetAutomationId(x) == "ProjectDragPreview");
+                check(floating.Opacity < 1 && !floating.IsHitTestVisible && right.Opacity < 1 &&
+                    Math.Abs(floating.TranslatePoint(new Point(7, 11), bar).X - center.X) <= 1 &&
+                    Visible<TextBlock>(floating).Single().Text == b.Name &&
+                    Visible<Border>(bar).Any(x => x.Width == 2 && x.Height == 18), "拖动时整枚项目标签半透明跟随抓取点，并提示插入位置");
+                bar.CancelPress(); layout();
+                check(floating.Visibility == Visibility.Collapsed && right.Opacity == 1 && note.ProjectOrder == null &&
+                    !Visible<Border>(bar).Any(x => x.Width == 2 && x.Height == 18), "取消项目拖动后清除浮动标签和插入线，项目顺序不变");
                 var archive = ArchiveJson.Copy(ArchiveContents.Capture(store));
                 window.MoveProject(b.Id, a.Id); layout();
                 check(board.PendingCount == 5 && tasks().SequenceEqual(new[] { first, second, early, late, free }) &&
                     Visible<Button>(bar).First(x => x.Tag != null).Tag.Equals(b.Id) &&
-                    Visible<TextBlock>(bar).Any(x => x.Text == "按项目"),
+                    AutomationProperties.GetItemStatus(mode(project)) == "已选",
                     "拖动项目同时调整顶部顺序与待办分组，项目内按时间排列，未分类置底");
                 var copy = ArchiveJson.Copy(store).Notes.Single(n => n.Id == note.Id);
                 check(copy.GroupByProject && copy.ProjectOrder[0] == b.Id && ProjectOrder.Ordered(other, store)[0] == a &&
@@ -94,9 +111,13 @@ namespace LightNote
                 window.FilterProjects(null); layout();
                 check(ProjectOrder.Grouped(note, store) && tasks().First() == second, "返回全部时记住分组与排序");
                 const string menu = "筛选与管理项目  Ctrl+P";
-                click(menu); click("按时间分组");
-                check(!note.GroupByProject && tasks().SequenceEqual(new[] { early, late, second, first, free }) && note.ProjectOrder[0] == b.Id,
-                    "切回时间分组后保留顶部自定义顺序");
+                click(date);
+                check(!note.GroupByProject && tasks().SequenceEqual(new[] { early, late, second, first, free }) && note.ProjectOrder[0] == b.Id &&
+                    AutomationProperties.GetItemStatus(mode(date)) == "已选",
+                    "拖动项目后在顶部一键切回日期分组，保留顶部自定义顺序");
+                click(project); click("筛选：" + a.Name); click(date);
+                check(!note.GroupByProject && note.ProjectFilter == null && tasks().Count() == 5 &&
+                    note.ProjectOrder[0] == b.Id, "在单项目筛选下点击按日期即可回到全部任务，不丢失自定义项目顺序");
                 click(menu); click("按项目分组");
                 check(note.GroupByProject && tasks().Last() == free, "可从筛选面板直接选择按项目分组");
                 window.MoveProject(b.Id, a.Id); layout();
@@ -109,12 +130,12 @@ namespace LightNote
                 window.ShowTasks(day); layout();
                 check(tasks().Where(t => t.DueDate.HasValue).SequenceEqual(new[] { early, middle, late }),
                     "项目内先录入较晚截止的任务，仍按到期日排列");
-                click(menu); click("按时间分组");
+                click(menu); click("按日期分组");
                 board.Step(Visible<TaskRowView>(board).Single(r => r.Task == late), -1); layout();
                 check(note.ManualDeadlineOrder && !other.ManualDeadlineOrder &&
                     tasks().Where(t => t.DueDate.HasValue).SequenceEqual(new[] { early, late, middle }),
                     "跨日期手动调整以当前所见顺序为准，只改变当前便签");
-                click(menu); click("按时间分组");
+                click(date);
                 check(!note.ManualDeadlineOrder && tasks().Where(t => t.DueDate.HasValue).SequenceEqual(new[] { early, middle, late }),
                     "重新选择按时间，恢复自动日期顺序");
                 late.Stages = new List<PlanStage> { new PlanStage { Text = "校对", DueOn = "2027-04-07" },
@@ -148,7 +169,7 @@ namespace LightNote
                 board.Step(row(middle), -1); layout();
                 check(note.ManualDeadlineOrder && tasks().First(t => t.ProjectId == a.Id) == middle,
                     "按项目排列时可跨原先的近期、长期边界调整有日期的任务");
-                click(menu); click("按时间分组");
+                click(date);
                 check(!note.ManualDeadlineOrder && board.EarliestLabel == "最早 4.8",
                     "恢复时间分组后仍定位真正最早的截止日期");
 
@@ -176,6 +197,21 @@ namespace LightNote
                 check(!tasks().Contains(first) && controller.Tasks.UndoCompletion(note.Id) &&
                     tasks().Count(t => t == first) == 1 && row(first).Group == WorkGroup.Undated,
                     "无截止任务完成再撤销后仍只显示一次，保留所属组");
+                click(date);
+                var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+                viewport.RaiseEvent(wheel); layout();
+                check(wheel.Handled && viewport.HorizontalOffset > 0 && !note.GroupByProject && note.ProjectFilter == null &&
+                    mode(date).IsEnabled && mode(project).IsEnabled && mode(menu).IsEnabled,
+                    "狭窄窗口滚轮可横向浏览其他项目，不改变筛选，排序与管理按钮始终可用");
+                viewport.ScrollToLeftEnd(); layout();
+                var last = store.Projects.Last();
+                click(menu); click(last.Name + "，未完成 0 项"); layout();
+                var selected = Visible<Button>(bar).Single(x => last.Id.Equals(x.Tag));
+                check(note.ProjectFilter == last.Id && selected.TranslatePoint(new Point(selected.ActualWidth, 12), viewport).X <= viewport.ActualWidth + 1,
+                    "通过项目管理选择视野外的项目，顶部自动滚动至该项目");
+                click(date);
+                check(note.ProjectFilter == null && !note.GroupByProject && board.PendingCount > 0,
+                    "空项目筛选也可一键回到全部任务按日期排列");
             }
             finally { controller.Exiting = true; window.Close(); controller.Dispose(); }
         }

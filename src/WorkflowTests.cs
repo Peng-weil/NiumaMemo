@@ -63,8 +63,48 @@ namespace LightNote
             finally { controller.Exiting = true; window.Close(); controller.Dispose(); }
         }
 
+        static void CheckRetainedHistory(string root, Action<bool, string> check)
+        {
+            var day = new DateTime(2026, 12, 31);
+            var later = day.AddDays(10);
+            var store = new NoteStore();
+            var note = store.CreateBlank();
+            var service = new TaskService(store);
+            var project = service.CreateProject("校样", 0);
+            var items = service.Add(new[] {
+                new TaskDraft { Text = "登记样件", ProjectId = project.Id },
+                new TaskDraft { Text = "查收校对单", DueOn = "2027-02-01" },
+                new TaskDraft { Text = "核对进度", Repeat = "daily" }
+            }, day, note.Id);
+            service.Complete(items[0], true, day);
+            service.Complete(items[1], true, day.AddDays(1));
+            service.Complete(items[2], true, day);
+            service.Complete(items[2], true, day.AddDays(2));
+            var file = new Persistence(Path.Combine(root, "retained-history"));
+            file.Save(store);
+            var reopened = file.Load();
+            var groups = WorkDates.ForDay(reopened, later, null, note.Id);
+            var recent = groups[WorkGroup.Finished];
+            check(recent.Select(t => t.Id).SequenceEqual(new[] { items[1].Id, items[0].Id }) &&
+                WorkDates.FinishedOn(recent[1], later) == day && WorkDates.Group(recent[1], later) == WorkGroup.Finished &&
+                !Planner.DoneOn(recent[1], later) && !Planner.Completed(reopened, later, note.Id).Any() &&
+                !Planner.HasDayMarker(reopened, later, note.Id, project.Id),
+                "重开后跨年保留未设日期和有截止日的已完成任务，按完成日期倒序，不伪造每日打卡");
+            check(WorkDates.ForDay(reopened, later, project.Id, note.Id)[WorkGroup.Finished].Single() == recent[1] &&
+                WorkDates.ForDay(reopened, day, null, note.Id)[WorkGroup.Finished].All(t => t.Id != items[1].Id) &&
+                !WorkDates.ForDay(reopened, later, null, "other")[WorkGroup.Finished].Any(),
+                "已完成记录按项目和便签过滤，查看过去的日期不会显示后来才完成的任务");
+            var routine = groups[WorkGroup.Daily].Single();
+            check(routine.Id == items[2].Id && groups.Values.Sum(g => g.Count) == 3 &&
+                WorkDates.PreviousCheckIn(routine, later) == day.AddDays(2) &&
+                WorkDates.PreviousCheckIn(routine, day.AddDays(1)) == day &&
+                WorkDates.ForDay(reopened, day, null, note.Id)[WorkGroup.Finished].Contains(routine),
+                "循环任务每天只占一行，仍能回看当日记录与上一次实际打卡");
+        }
+
         public static void Run(string root, Action<bool, string> check)
         {
+            CheckRetainedHistory(root, check);
             var day = new DateTime(2026, 12, 27);
             var store = new NoteStore();
             var tasks = new TaskService(store);
@@ -87,9 +127,9 @@ namespace LightNote
                   "The eighth-day deadline enters the seven-day view without changing or copying the task.");
             tasks.Complete(entries[1], true, day);
             check(WorkDates.ForDay(store, day)[WorkGroup.Finished].Single() == entries[1] &&
-                  WorkDates.ForDay(store, day.AddDays(1))[WorkGroup.Finished].Count == 0 && tasks.UndoCompletion() &&
+                  WorkDates.ForDay(store, day.AddDays(1))[WorkGroup.Finished].Single() == entries[1] && tasks.UndoCompletion() &&
                   WorkDates.ForDay(store, day)[WorkGroup.Soon].First() == entries[1],
-                  "The completed section is dated and undo restores the original overdue row.");
+                  "The completed section retains earlier tasks and undo restores the original overdue row.");
 
             var original = new TaskDraft { Text = "未完成的草稿", Repeat = "weekdays" };
             var dateOnly = new TaskDraft { DueOn = "2027-01-03" };

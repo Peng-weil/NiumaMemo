@@ -237,21 +237,21 @@ namespace LightNote
             if (AddCompletionCommand(menu, task, back) && task.Repeat != null && task.CompletedDays != null &&
                 !Planner.DoneOn(task, selectedDay))
             {
-                var key = Planner.DateKey(selectedDay);
-                var last = task.CompletedDays.Where(d => String.CompareOrdinal(d, key) < 0).Max();
-                DateTime previous;
-                if (Planner.TryDate(last, selectedDay, out previous))
+                var previous = WorkDates.PreviousCheckIn(task, selectedDay);
+                if (previous.HasValue)
                     Command(menu, "calendar", "修改上次完成日期", delegate { PickCompletionDate(task, back, previous); },
-                        "上次完成于 " + Planner.FormatDate(previous, "yyyy.M.d"));
+                        "上次完成于 " + Planner.FormatDate(previous.Value, "yyyy.M.d"));
             }
-            if (task.ClosedEarly && task.CompletedOn == Planner.DateKey(selectedDay))
+            bool finished = WorkDates.ShowsFinalCompletion(task, selectedDay);
+            if (task.ClosedEarly && finished)
                 Command(menu, "repeat", "重新打开任务", delegate { controller.Tasks.Complete(task, false, selectedDay); board.Reveal(task); }, "保留原有阶段进度");
             if (!task.HasStages && task.Repeat == null && !task.Done && !Planner.DoneOn(task, selectedDay))
                 Command(menu, "stages", "拆为分阶段任务", delegate { EditPlan(task); }, "设置总截止日和每一步的日期");
             if (!String.IsNullOrWhiteSpace(task.OriginalText) && !String.Equals(task.OriginalText, task.Text, StringComparison.Ordinal))
                 Command(menu, "note", "查看原文", delegate { ShowTaskOriginal(task.OriginalText, back); });
             Divide(menu);
-            Command(menu, "trash", "删除任务", delegate
+            bool seriesTick = task.Repeat != null && Planner.DoneOn(task, selectedDay);
+            Command(menu, "trash", finished ? "删除已完成任务" : seriesTick ? "删除整个重复任务" : "删除任务", delegate
             {
                 bool series = task.HasStages || task.Repeat != null || (task.CompletedDays != null && task.CompletedDays.Count > 0);
                 if (!series) { controller.Tasks.Remove(task); FocusComposer(); return; }
@@ -261,7 +261,7 @@ namespace LightNote
                 MenuAction(confirm, "取消", "取消删除", FocusComposer);
                 MenuAction(confirm, "确认删除", "确认删除任务", delegate { controller.Tasks.Remove(task); FocusComposer(); });
                 ShowOverlay(confirm, 272, back);
-            }, "删除后可撤销", null, true);
+            }, seriesTick ? "包括全部打卡记录。只想取消本次完成，请取消勾选" : "删除后可撤销", null, true);
             Flyout(menu, 174, back as FrameworkElement, back, false, false, pointer);
         }
 

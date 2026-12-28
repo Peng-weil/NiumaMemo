@@ -40,6 +40,12 @@ namespace LightNote
         }
         public static Brush Brush(string color) { return (SolidColorBrush)new BrushConverter().ConvertFromString(color); }
         public static readonly FontFamily InterfaceFont = new FontFamily("Microsoft YaHei UI, Segoe UI");
+        // Windows' regular UI faces for mixed Latin and Chinese. A chosen typeface always takes priority.
+        static readonly FontFamily TaskDefault = new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");
+        internal static FontFamily TaskFont(Note note)
+        {
+            return note.Font == "Microsoft YaHei UI" ? TaskDefault : new FontFamily(note.Font + ", Microsoft YaHei UI, Segoe UI");
+        }
         public static ImageSource AppImage;
         public static readonly FontFamily Figures = new FontFamily("Consolas, Microsoft YaHei UI");
         static readonly string[] light = { "#437DC0", "#D09141", "#2D998B", "#8A9298", "#936DA9", "#BB577C", "#398745", "#2583BB" };

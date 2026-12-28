@@ -11,7 +11,7 @@ using System.Windows.Threading;
 
 namespace LightNote
 {
-    public sealed class PlannerBoard : Grid
+    public sealed partial class PlannerBoard : Grid
     {
         sealed class Section
         {
@@ -37,7 +37,7 @@ namespace LightNote
                 toggle.ToolTip = tip; toggle.Content = line; toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 toggle.MinHeight = 24; toggle.Padding = new Thickness(0); toggle.Margin = new Thickness(0, 3, 0, 0);
                 Panel.Children.Add(toggle); Panel.Children.Add(Body);
-                SetOpen(!completed);
+                SetOpen(true);
             }
             public void SetProject(Project project, Palette p)
             {
@@ -164,7 +164,17 @@ namespace LightNote
             sections.Add(WorkGroup.Later, new Section("长期任务", "任务或当前阶段在 7 天以后截止，到期前自动移入近期", false));
             sections.Add(WorkGroup.Undated, new Section("未设截止日期", "一直保留到完成。点任务右侧的日历可设置截止日期", false));
             sections.Add(WorkGroup.Upcoming, new Section("下次重复", "不计入当天待办。点日期查看那一天，点双箭头可提前完成或修改安排", false));
-            sections.Add(WorkGroup.Finished, new Section("已完成", "这一天完成的任务", true));
+            sections.Add(WorkGroup.Finished, new Section("已完成", "按完成日期从近到远排列，右键可删除。重复任务在打卡当天显示，可从日历回看。", true));
+            Children.Add(dragLayer);
+            edgeScroll.Tick += delegate {
+                if (dragSource == null || Mouse.LeftButton != MouseButtonState.Pressed)
+                { EndRowDrag(); return; }
+                var cursor = Mouse.GetPosition(this);
+                TrackDrag(dragSource, cursor);
+                if (edgeScroll.IsEnabled)
+                    scroll.ScrollToVerticalOffset(scroll.VerticalOffset + (cursor.Y < 16 ? -12 : 12));
+            };
+            owner.Deactivated += delegate { EndRowDrag(); };
             content.Children.Add(projectList);
             foreach (var g in new[] { WorkGroup.Daily, WorkGroup.Soon, WorkGroup.Later, WorkGroup.Undated, WorkGroup.Upcoming, WorkGroup.Finished })
                 content.Children.Add(sections[g].Panel);
@@ -189,7 +199,8 @@ namespace LightNote
             {
                 grouped = byProject;
                 displayedDay = day; displayedFilter = owner.Note.ProjectFilter;
-                foreach (var section in sections) section.Value.SetOpen(section.Key != WorkGroup.Finished);
+                foreach (var section in sections)
+                    if (section.Key != WorkGroup.Finished) section.Value.SetOpen(true);
                 foreach (var section in projectSections.Values) section.SetOpen(true);
                 scroll.ScrollToTop();
             }
@@ -341,12 +352,12 @@ namespace LightNote
 
         // Keep the pointer captured by the handle. We can target gaps between rows and fast
         // drags without starting a native drag session or accepting drops from other apps.
-        internal void TrackDrag(TaskRowView row, Point cursor)
+        internal void TrackDrag(TaskRowView row, Point cursor, Point? origin = null)
         {
-            CancelDrag();
+            ClearTarget();
+            if (!row.CanMove || row.Parent == null || !containers.ContainsKey(row.Task.Id)) { CancelDrag(); return; }
+            PositionDrag(row, cursor, origin);
             if (cursor.X < 0 || cursor.X > ActualWidth || cursor.Y < 0 || cursor.Y > ActualHeight) return;
-            if (cursor.Y < 14) scroll.ScrollToVerticalOffset(scroll.VerticalOffset - 12);
-            if (cursor.Y > ActualHeight - 14) scroll.ScrollToVerticalOffset(scroll.VerticalOffset + 12);
             var panel = containers[row.Task.Id].Body;
             double y = TranslatePoint(cursor, panel).Y;
             if (y < -8 || y > panel.ActualHeight + 8) return;
@@ -354,11 +365,16 @@ namespace LightNote
             {
                 double dy = y - item.TranslatePoint(new Point(), panel).Y;
                 if (dy > item.ActualHeight && item != panel.Children[panel.Children.Count - 1]) continue;
-                if (CanReorder(row, item)) { target = item; after = dy > item.ActualHeight / 2; target.Highlight(after); }
+                if (CanReorder(row, item))
+                {
+                    after = dy > item.ActualHeight / 2;
+                    int slot = panel.Children.IndexOf(item) + (after ? 1 : 0);
+                    int source = panel.Children.IndexOf(row);
+                    if (slot != source && slot != source + 1) { target = item; ShowDropLine(item, after); }
+                }
                 break;
             }
         }
-        internal void CancelDrag() { if (target != null) target.ClearHighlight(); target = null; }
         internal void DropRow(TaskRowView row)
         {
             TaskRowView to = target; CancelDrag();
@@ -381,7 +397,7 @@ namespace LightNote
         readonly Controller controller;
         readonly PlannerBoard board;
         readonly CheckBox check;
-        readonly TextBlock ordinal, label;
+        readonly TextBlock ordinal, label, detail;
         readonly Button tagButton;
         IInputElement TaskAnchor { get { return Group == WorkGroup.Upcoming ? date :
             check.Visibility == Visibility.Visible ? (IInputElement)check : stageToggle; } }
@@ -390,9 +406,10 @@ namespace LightNote
         readonly Button titleButton;
         readonly Button date, projectButton;
         readonly Grid handle;
-        readonly Border marker, location;
+        readonly Border location;
         FrameworkElement grip, recognitionMark;
         bool updating, dragging, showProject, showDate;
+        UIElement pressedText;
         Point dragOrigin;
         DateTime day;
 
@@ -403,6 +420,7 @@ namespace LightNote
             Grid row = new Grid();
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 25 });
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -411,34 +429,33 @@ namespace LightNote
             location = new Border { CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(3, 1, 1, 1),
                 IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             AutomationProperties.SetAutomationId(location, "EarliestDeadlineHighlight");
-            Grid.SetRowSpan(location, 2); Grid.SetColumnSpan(location, 5); row.Children.Add(location);
+            Grid.SetRowSpan(location, 3); Grid.SetColumnSpan(location, 5); row.Children.Add(location);
             handle = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeNS, ToolTip = "拖动排序" };
             AutomationProperties.SetAutomationId(handle, "TaskRowHandle");
             handle.MouseEnter += delegate { Hover(); };
             handle.MouseLeave += delegate { Hover(); };
             ordinal = Ui.Text("", 11.5, "#768297"); ordinal.FontFamily = Ui.Figures; ordinal.HorizontalAlignment = HorizontalAlignment.Center;
             handle.Children.Add(ordinal); row.Children.Add(handle);
-            handle.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
-            {
-                if (!CanMove) return;
-                dragOrigin = e.GetPosition(board); dragging = false; handle.CaptureMouse(); e.Handled = true;
-            };
+            handle.MouseLeftButtonDown += StartPress;
             handle.MouseMove += delegate(object sender, MouseEventArgs e)
             {
                 if (!handle.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
                 Point cursor = e.GetPosition(board);
                 if (!dragging && Math.Abs(cursor.Y - dragOrigin.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-                dragging = true; Opacity = 0.55; board.TrackDrag(this, cursor);
+                dragging = true; board.TrackDrag(this, cursor, dragOrigin);
             };
             handle.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
                 if (!handle.IsMouseCaptured) return;
                 Point cursor = e.GetPosition(board);
-                if (dragging || Math.Abs(cursor.Y - dragOrigin.Y) >= SystemParameters.MinimumVerticalDragDistance)
-                { board.TrackDrag(this, cursor); board.DropRow(this); }
+                bool drop = dragging || Math.Abs(cursor.Y - dragOrigin.Y) >= SystemParameters.MinimumVerticalDragDistance;
+                var edit = !drop && Math.Abs(cursor.X - dragOrigin.X) < SystemParameters.MinimumHorizontalDragDistance ? pressedText : null;
+                if (drop)
+                { board.TrackDrag(this, cursor, dragOrigin); board.DropRow(this); }
                 handle.ReleaseMouseCapture(); e.Handled = true;
+                if (edit != null) owner.EditTask(Task, titleButton, edit == detail);
             };
-            handle.LostMouseCapture += delegate { dragging = false; Opacity = 1; board.CancelDrag(); };
+            handle.LostMouseCapture += delegate { pressedText = null; dragging = false; board.CancelDrag(); };
 
             check = new CheckBox { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = CheckInset };
             AutomationProperties.SetAutomationId(check, "TaskCompletion");
@@ -471,12 +488,23 @@ namespace LightNote
             titleButton.HorizontalContentAlignment = HorizontalAlignment.Left;
             titleButton.Margin = new Thickness(4, 2, 3, 2);
             titleButton.Cursor = Cursors.Hand;
+            titleButton.PreviewMouseLeftButtonDown += StartPress;
             ToolTipService.SetInitialShowDelay(titleButton, 850);
             var body = new DockPanel();
             Grid.SetColumn(body, 2); row.Children.Add(body);
             BuildStages(row, body);
             var title = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             title.Children.Add(titleButton); body.Children.Add(title);
+            detail = Ui.Text("", 12.5, "#5E5F5D");
+            detail.TextWrapping = TextWrapping.Wrap;
+            detail.Margin = new Thickness(4, 0, 5, 5);
+            detail.Cursor = Cursors.Hand;
+            detail.PreviewMouseLeftButtonDown += StartPress;
+            detail.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
+                if (!CanMove) { e.Handled = true; owner.EditTask(Task, titleButton, true); }
+            };
+            AutomationProperties.SetAutomationId(detail, "TaskDetail");
+            Grid.SetRow(detail, 1); Grid.SetColumn(detail, 2); Grid.SetColumnSpan(detail, 2); row.Children.Add(detail);
 
             projectButton = Ui.Button("", "所属项目", delegate { owner.EditTask(Task, projectButton); });
             projectButton.MinHeight = 22; projectButton.Padding = new Thickness(0);
@@ -493,8 +521,7 @@ namespace LightNote
             tagButton.Margin = new Thickness(2, 0, 0, 1);
             title.Children.Add(tagButton);
             Grid.SetColumn(check, 4); row.Children.Add(check);
-            marker = new Border { Height = 2, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-            Grid.SetRowSpan(marker, 2); Grid.SetColumnSpan(marker, 5); row.Children.Add(marker); Child = row;
+            Child = row;
             IsKeyboardFocusWithinChanged += delegate { Hover(); };
             MouseEnter += delegate { Hover(); }; MouseLeave += delegate { Hover(); };
             MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { Menu(e.GetPosition((IInputElement)owner.Content)); e.Handled = true; };
@@ -512,9 +539,22 @@ namespace LightNote
             };
         }
 
+        void StartPress(object sender, MouseButtonEventArgs e)
+        {
+            if (!CanMove || Mouse.Captured != null) return;
+            dragOrigin = e.GetPosition(board);
+            dragging = false;
+            pressedText = sender == handle ? null : sender as UIElement;
+            e.Handled = handle.CaptureMouse();
+        }
         void Menu(Point? pointer = null) { owner.TaskMenu(Task, TaskAnchor, pointer); }
         void PickSchedule()
         {
+            if (Group == WorkGroup.Finished)
+            {
+                if (CompletionDate.For(Task, day, controller.Today) != null) owner.PickCompletionDate(Task, date);
+                return;
+            }
             if (Group == WorkGroup.Upcoming)
             {
                 DateTime? next = Recurrence.Next(Task, day);
@@ -573,14 +613,23 @@ namespace LightNote
             if (grip != null) handle.Children.Remove(grip);
             grip = Ui.Icon("drag", p.Muted); handle.Children.Add(grip);
             SetRecognitionStatus(done ? null : controller.RecognitionStatus(Task), p);
-            handle.IsHitTestVisible = CanMove; marker.Background = Ui.Brush(p.Accent);
+            handle.IsHitTestVisible = CanMove;
             Hover();
-            label.Text = Task.Text;
+            var copy = TaskCaption.Read(Task.Text);
+            label.Text = copy.Title;
             label.FontSize = owner.Note.FontSize;
-            label.FontFamily = new FontFamily(owner.Note.Font + ", Microsoft YaHei UI");
+            label.FontFamily = Ui.TaskFont(owner.Note);
             label.FontWeight = owner.Note.Bold ? FontWeights.Bold : FontWeights.Normal;
             label.Foreground = Ui.Brush(done ? p.Muted : p.Ink);
             label.TextDecorations = done ? TextDecorations.Strikethrough : null;
+            detail.Visibility = copy.Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            detail.Text = copy.Detail;
+            detail.FontFamily = label.FontFamily;
+            detail.FontSize = Math.Max(12, Math.Round(owner.Note.FontSize * 0.88 * 2) / 2);
+            detail.Foreground = label.Foreground;
+            detail.TextDecorations = label.TextDecorations;
+            detail.Opacity = done ? 1 : p.Key == "dark" ? 0.76 : 0.72;
+            detail.ToolTip = "编辑任务说明";
             var project = Project.Find(controller.Store, Task.ProjectId);
             string projectName = project == null ? "未分类" : project.Name;
             projectButton.Content = project == null ? Ui.UnclassifiedDot(p) : Ui.ProjectDot(project.Color, p);
@@ -590,8 +639,17 @@ namespace LightNote
             DateTime? due = Task.DueDate;
             var tags = MemoTag.Read(Task);
             bool monthOnly = Task.MonthOnly && due.HasValue;
-            titleButton.ToolTip = String.IsNullOrEmpty(Task.OriginalText) || Task.OriginalText == Task.Text ? (object)"编辑任务 · F2" :
-                new TextBlock { Text = "编辑任务 · F2\n原文  " + Task.OriginalText, TextWrapping = TextWrapping.Wrap, MaxWidth = 310 };
+            var completed = done ? WorkDates.FinishedOn(Task, day) : null;
+            string when = completed.HasValue ? "完成于 " + Planner.FormatDate(completed.Value, "yyyy.M.d") +
+                (due.HasValue ? " · 原截止 " + (Task.MonthOnly ? TaskRecognition.MonthText(due.Value) : Planner.FormatDate(due.Value, "yyyy.M.d")) : "") : "";
+            string editTip = CanMove ? "单击编辑 · 上下拖动排序 · F2" : "编辑任务 · F2";
+            if (completed.HasValue)
+            {
+                editTip += "\n" + when + (Task.Repeat == null ? "\n右键可删除已完成任务" : "");
+                check.ToolTip += "\n" + when;
+            }
+            if (!String.IsNullOrEmpty(Task.OriginalText) && Task.OriginalText != Task.Text) editTip += "\n原文  " + Task.OriginalText;
+            titleButton.ToolTip = new TextBlock { Text = editTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 310 };
             TagViews.Render(tagButton, tags, p, false, true);
             AutomationProperties.SetName(tagButton, "编辑标签：" + Task.Text);
             string tip = Task.Repeat != null ? "修改重复安排" : due.HasValue ? "截止日期 " + Task.DueOn :
@@ -642,11 +700,25 @@ namespace LightNote
                 if (day > controller.Today && !done) check.ToolTip = "提前完成 · 选择实际完成日期";
                 else check.ToolTip += done ? "\n右键修改完成日期" : "\n右键选择实际完成日期";
             }
+            if (completed.HasValue)
+            {
+                caption = TaskRecognition.DateText(completed.Value, day, true);
+                StyleDate(date, p, caption, null, true);
+                bool editable = CompletionDate.For(Task, day, controller.Today) != null;
+                date.ToolTip = when + (editable ? "\n点击修改完成日期" : "");
+                date.Focusable = editable;
+                date.IsHitTestVisible = true;
+                date.Cursor = editable ? Cursors.Hand : Cursors.Arrow;
+                AutomationProperties.SetName(date, when + "：" + Task.Text);
+            }
+            else date.Cursor = Cursors.Hand;
             showDate = caption.Length > 0;
             date.Visibility = showDate || !done ? Visibility.Visible : Visibility.Collapsed;
             UpdateStages(p, done);
             if (schedule != null) schedule.Visibility = Visibility.Collapsed;
             if (group == WorkGroup.Upcoming) ShowUpcoming(p);
+            var previous = WorkDates.PreviousCheckIn(Task, day);
+            if (previous.HasValue) date.ToolTip += "\n上次完成 " + Planner.FormatDate(previous.Value, "yyyy.M.d");
             Hover();
         }
 
@@ -687,7 +759,6 @@ namespace LightNote
             if (SystemParameters.ClientAreaAnimation)
                 location.BeginAnimation(OpacityProperty, new DoubleAnimation(0.5, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
         }
-        internal void Highlight(bool after) { marker.VerticalAlignment = after ? VerticalAlignment.Bottom : VerticalAlignment.Top; marker.Visibility = Visibility.Visible; }
-        internal void ClearHighlight() { marker.Visibility = Visibility.Collapsed; }
+        internal void ReleaseDrag() { if (handle.IsMouseCaptured) handle.ReleaseMouseCapture(); }
     }
 }

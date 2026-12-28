@@ -274,6 +274,7 @@ namespace LightNote
                 return;
             }
             if (gesture != FramePart.None) return;
+            if (e.Key == Key.Escape && board != null && board.EndRowDrag()) { e.Handled = true; return; }
             if (overlay.Visibility == Visibility.Visible)
             {
                 var guide = overlay.Children.OfType<FeatureGuide>().FirstOrDefault();
@@ -609,7 +610,10 @@ namespace LightNote
                 Action focusField = delegate
                 {
                     if (!initialField.IsVisible || !IsActive) return;
-                    Keyboard.Focus(initialField); initialField.SelectAll();
+                    Keyboard.Focus(initialField);
+                    if (content is TaskReview && initialField == ((TaskReview)content).DetailField)
+                        initialField.Select(initialField.Text.Length, 0);
+                    else initialField.SelectAll();
                 };
                 focusField();
                 if (!initialField.IsKeyboardFocused) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, focusField);

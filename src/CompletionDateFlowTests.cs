@@ -93,9 +93,48 @@ namespace LightNote
                     menu(once); click("选择完成日期"); click("昨天 · 2026-12-26");
                     check(once.CompletedOn == "2026-12-26" && once.Done && !Planner.IsPending(once, day),
                         "一次性任务也能补记实际日期");
+                    menu(once); click("修改完成日期");
+                    check(field("输入日期").Text == "2026-12-26", "在今天打开补记任务，完成日期仍指向实际打勾日");
+                    click("前天 · 2026-12-25");
+                    check(once.CompletedOn == "2026-12-25" && window.SelectedDay == day &&
+                        MonthUiTests.Visible<TaskRowView>(view).Single(r => r.Task == once).Group == WorkGroup.Finished,
+                        "更正更早的完成日，原任务留在当前已完成组");
+                    click("撤销上次完成或删除");
+                    menu(once); click("删除已完成任务");
+                    check(!store.PlannerTasks.Contains(once) && Planner.DoneOn(daily, day), "手动删除单条历史任务，不影响循环打卡");
+                    click("撤销上次完成或删除");
+                    check(once.CompletedOn == "2026-12-26" && store.PlannerTasks.Count(t => t == once) == 1 &&
+                        MonthUiTests.Named<CheckBox>(view, "取消完成：登记").IsChecked == true,
+                        "撤销手动删除，恢复原任务及完成日期");
                     visit(yesterday); menu(once); click("修改完成日期"); click("今天 · 2026-12-27");
                     check(once.CompletedOn == "2026-12-27" && service.UndoCompletion(note.Id) &&
                         once.CompletedOn == "2026-12-26", "在历史日期修改一次性任务后可撤销");
+                    visit(day);
+                    MonthUiTests.Visible<PlannerBoard>(view).Single().Reveal(once); layout();
+                    MonthUiTests.Named<CheckBox>(view, "取消完成：登记").IsChecked = false; layout();
+                    check(!once.Done && once.CompletedOn == null && Planner.IsPending(once, day) &&
+                        MonthUiTests.Visible<TaskRowView>(view).Single(r => r.Task == once).Group == WorkGroup.Undated,
+                        "跨日取消完成恢复原来的未设日期任务，不需要先切换到实际完成日");
+                    menu(daily); click("删除整个重复任务"); click("取消删除");
+                    check(daily.CompletedDays.Count == 2 && store.PlannerTasks.Contains(daily),
+                        "删除已打卡的重复任务会先确认整个系列，取消保留全部历史");
+                    var project = service.CreateProject("装订", 1);
+                    var plan = service.SavePlan(null, "交样", day.AddDays(1), project.Id, new[] {
+                        new PlanStage { Text = "打印", DueOn = "2026-12-26" },
+                        new PlanStage { Text = "校验", DueOn = "2026-12-27" }
+                    }.ToList(), yesterday, note.Id);
+                    visit(yesterday);
+                    service.SetStageDone(plan, plan.Stages[0], true, yesterday);
+                    service.SetStageDone(plan, plan.Stages[1], true, yesterday);
+                    visit(day); window.FilterProjects(project.Id); layout();
+                    var board = MonthUiTests.Visible<PlannerBoard>(view).Single();
+                    check(board.PendingCount == 0 && MonthUiTests.Visible<TaskRowView>(board).Single().Group == WorkGroup.Finished &&
+                        MonthUiTests.Named<CheckBox>(view, "取消完成阶段：校验").IsChecked == true,
+                        "跨天再按项目查看，已完成默认展开并保留分阶段任务的明细，不计入待办");
+                    MonthUiTests.Named<CheckBox>(view, "取消完成阶段：校验").IsChecked = false; layout();
+                    check(board.PendingCount == 1 && !plan.Done && plan.NextStage == plan.Stages[1] && plan.Stages[0].Done &&
+                        MonthUiTests.Visible<TaskRowView>(board).Single().Group == WorkGroup.Soon,
+                        "跨日重开一个阶段，其他已完成阶段不变，按下个阶段期限回到待办");
                 }
                 finally { controller.Exiting = true; window.Close(); }
             }

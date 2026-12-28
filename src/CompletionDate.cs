@@ -29,7 +29,7 @@ namespace LightNote
         internal static CompletionDate For(PlannerTask task, DateTime day, DateTime today)
         {
             if (task == null || task.HasStages) return null;
-            day = day.Date;
+            day = task.Done ? WorkDates.FinishedOn(task, day) ?? day.Date : day.Date;
             var rule = RepeatRule.Parse(task.Repeat);
             bool done = Planner.DoneOn(task, day);
             if (rule == null)

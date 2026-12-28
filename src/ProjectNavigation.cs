@@ -79,6 +79,13 @@ namespace LightNote
             if (!ProjectOrder.Move(Note, controller.Store, from, to)) return;
             RefreshPlanner(); board.ScrollToTop(); controller.Changed(); FocusComposer();
         }
+        internal void ShowAllBy(bool byProject)
+        {
+            Note.GroupByProject = byProject && controller.Store.Projects.Count != 0;
+            Note.ManualDeadlineOrder = false;
+            FilterProjects(null);
+            board.ScrollToTop();
+        }
         public void PickProject(string selected, bool filtering, Action<string> choose, IInputElement back, Project pending = null)
         {
             var picker = new ProjectPicker(controller, palette, selected, filtering, selectedDay, delegate(string id)
@@ -91,9 +98,7 @@ namespace LightNote
             }, delegate { CloseOverlay(true); }, Note.Id, filtering ? (Action<bool>)(byProject =>
             {
                 CloseOverlay(false);
-                Note.GroupByProject = byProject;
-                Note.ManualDeadlineOrder = false;
-                FilterProjects(null);
+                ShowAllBy(byProject);
             }) : null, pending, reviewEditor == null && planEditor == null ? null :
                 (Func<string, int, Project>)((name, color) => pending = reviewEditor != null
                     ? reviewEditor.StageProject(name, color) : planEditor.StageProject(name, color)));
