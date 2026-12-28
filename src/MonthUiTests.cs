@@ -91,7 +91,7 @@ namespace LightNote
                         width + " 宽下月份显示在任务正文右侧，不重复展示日期字段名");
                 }
 
-                window.TaskMenu(task, row.BeginEdit, delegate { }, Visible<CheckBox>(row).Single());
+                window.TaskMenu(task, Visible<CheckBox>(row).Single());
                 click("查看原文");
                 var source = Named<TextBox>(view, "任务原文");
                 source.SelectAll();

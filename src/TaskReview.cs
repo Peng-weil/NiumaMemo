@@ -67,6 +67,8 @@ namespace LightNote
         readonly DateTime reference;
         readonly string original;
         readonly TaskDraft prepared;
+        readonly PlannerTask existing;
+        readonly bool repeatLocked, plan;
         Project pending;
         internal Project PendingProject { get { return pending; } }
         readonly Action<TaskDraft> submit;
@@ -80,15 +82,21 @@ namespace LightNote
         bool pickedProject, pickedDate, submitting, validSchedule;
 
         internal TaskReview(NoteWindow owner, NoteStore store, Palette p, DateTime reference, string original,
-            TaskDraft prepared, Project pending, string status, Action<TaskDraft> submit, Action cancel)
+            TaskDraft prepared, Project pending, string status, Action<TaskDraft> submit, Action cancel,
+            PlannerTask existing = null)
         {
             this.owner = owner; this.store = store; this.palette = p; this.reference = reference;
+            this.existing = existing;
+            bool editing = existing != null;
+            plan = editing && existing.HasStages;
+            repeatLocked = editing && (plan || existing.Done || Planner.DoneOn(existing, owner.SelectedDay) ||
+                owner.SelectedDay.Date < existing.StartDate);
             this.original = original; this.prepared = prepared; this.pending = pending; this.submit = submit;
             projectId = Project.DefaultId(prepared.ProjectId);
             oneOffDue = prepared.DueOn;
             rule = prepared.Repeat;
-            if (!Planner.TryDate(prepared.ScheduleFrom, reference, out start))
-                start = DefaultStart();
+            if (editing && rule != null) start = existing.ScheduleStart;
+            else if (!Planner.TryDate(prepared.ScheduleFrom, reference, out start)) start = DefaultStart();
             tags = MemoTag.ForDate(prepared.Tags ?? MemoTag.Recognized(prepared.Insight), oneOffDue);
 
             Margin = new Thickness(13, 8, 13, 12);
@@ -99,10 +107,10 @@ namespace LightNote
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var head = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-            var heading = Ui.Text("确认任务", 14.5, p.Ink);
+            var heading = Ui.Text(editing ? "编辑任务" : "确认任务", 14.5, p.Ink);
             heading.FontWeight = FontWeights.SemiBold;
             head.Children.Add(heading);
-            var dismiss = Ui.IconButton("close", "关闭确认任务", p.Muted, cancel);
+            var dismiss = Ui.IconButton("close", editing ? "关闭编辑任务" : "关闭确认任务", p.Muted, cancel);
             dismiss.HorizontalAlignment = HorizontalAlignment.Right;
             head.Children.Add(dismiss);
             Children.Add(head);
@@ -117,7 +125,7 @@ namespace LightNote
             TitleField.TextWrapping = TextWrapping.Wrap;
             TitleField.MaxLines = 3;
             TitleField.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            TitleField.ToolTip = "修改任务标题 · 回车确认添加";
+            TitleField.ToolTip = editing ? "修改任务标题 · 回车更新任务" : "修改任务标题 · 回车确认添加";
             var title = new Border { Child = TitleField, MinHeight = 33, CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 0, 4),
                 Background = Ui.Brush(p.Key == "dark" ? "#272729" : "#FFFFFF"),
@@ -132,6 +140,14 @@ namespace LightNote
             fields.Children.Add(basis);
             dateCaption = Ui.Text("", 12, p.Muted);
             date = Field(fields, dateCaption, "确认任务截止日期", PickDate);
+            if (plan) ((FrameworkElement)repeat.Parent).Visibility = Visibility.Collapsed;
+            if (repeatLocked)
+            {
+                repeat.IsEnabled = basis.IsEnabled = false;
+                date.IsEnabled = !plan && rule == null;
+                ToolTipService.SetShowOnDisabled(repeat, true);
+                ToolTipService.SetShowOnDisabled(date, true);
+            }
             preview = Ui.Text("", 11.5, p.Muted);
             preview.Margin = new Thickness(67, 0, 4, 4);
             preview.TextWrapping = TextWrapping.Wrap;
@@ -139,11 +155,14 @@ namespace LightNote
             fields.Children.Add(preview);
             labels = Field(fields, Ui.Text("标签", 12, p.Muted), "确认任务标签", EditTags);
 
-            var source = Ui.Text("原句  " + original, 11.5, p.Muted);
-            source.TextWrapping = TextWrapping.Wrap;
-            AutomationProperties.SetAutomationId(source, "TaskReviewSource");
-            fields.Children.Add(new Border { Child = source, Margin = new Thickness(0, 6, 0, 0),
-                Padding = new Thickness(0, 7, 0, 0), BorderBrush = Ui.Brush(p.Line), BorderThickness = new Thickness(0, 1, 0, 0) });
+            if (!editing || (!String.IsNullOrWhiteSpace(original) && original.Trim() != prepared.Text))
+            {
+                var source = Ui.Text("原句  " + original, 11.5, p.Muted);
+                source.TextWrapping = TextWrapping.Wrap;
+                AutomationProperties.SetAutomationId(source, "TaskReviewSource");
+                fields.Children.Add(new Border { Child = source, Margin = new Thickness(0, 6, 0, 0),
+                    Padding = new Thickness(0, 7, 0, 0), BorderBrush = Ui.Brush(p.Line), BorderThickness = new Thickness(0, 1, 0, 0) });
+            }
             error = Ui.Text("", 11.5, p.Key == "dark" ? "#FFA399" : "#A43D33");
             error.TextWrapping = TextWrapping.Wrap;
             error.Margin = new Thickness(0, 5, 0, 0);
@@ -152,14 +171,15 @@ namespace LightNote
 
             var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 8, 0, 0) };
-            var back = Ui.Button("返回修改", "返回修改", cancel);
-            back.Foreground = Ui.Brush(p.Muted); back.ToolTip = "返回原输入框 · Esc";
+            var back = editing ? Ui.Button("取消", "取消编辑任务", cancel) : Ui.Button("返回修改", "返回修改", cancel);
+            back.Foreground = Ui.Brush(p.Muted); back.ToolTip = editing ? "放弃本次修改 · Esc" : "返回原输入框 · Esc";
             back.Padding = new Thickness(10, 3, 10, 3);
             footer.Children.Add(back);
-            confirm = Ui.Button("确认添加", "确认添加", Submit);
+            string action = editing ? "更新任务" : "确认添加";
+            confirm = Ui.Button(action, action, Submit);
             confirm.Margin = new Thickness(5, 0, 0, 0); confirm.Padding = new Thickness(13, 3, 13, 3);
             confirm.Background = Ui.Brush(p.Accent); confirm.Foreground = Ui.Brush(p.Paper);
-            confirm.ToolTip = "按当前内容添加任务 · Ctrl+Enter";
+            confirm.ToolTip = editing ? "保存本次修改 · Ctrl+Enter" : "按当前内容添加任务 · Ctrl+Enter";
             footer.Children.Add(confirm);
             SetRow(footer, 3); Children.Add(footer);
             RefreshProject(); RefreshSchedule(); RefreshTags();
@@ -193,10 +213,14 @@ namespace LightNote
         void Display(Button button, FrameworkElement value, string icon)
         {
             var row = new DockPanel { IsHitTestVisible = false };
-            var glyph = Ui.Glyph(icon, palette.Muted, 14);
-            glyph.Margin = new Thickness(5, 0, 0, 0);
-            DockPanel.SetDock(glyph, Dock.Right);
-            row.Children.Add(glyph); row.Children.Add(value);
+            if (button.IsEnabled)
+            {
+                var glyph = Ui.Glyph(icon, palette.Muted, 14);
+                glyph.Margin = new Thickness(5, 0, 0, 0);
+                DockPanel.SetDock(glyph, Dock.Right);
+                row.Children.Add(glyph);
+            }
+            row.Children.Add(value);
             button.Content = row;
         }
 
@@ -211,7 +235,8 @@ namespace LightNote
 
         internal Project StageProject(string name, int color)
         {
-            var choice = InputWorkflow.NewProject(store, prepared, name);
+            // Reusing a committed task's ID here could recreate a deleted project.
+            var choice = InputWorkflow.NewProject(store, existing == null ? prepared : new TaskDraft(), name);
             choice.Color = color;
             pending = choice;
             return choice;
@@ -229,7 +254,7 @@ namespace LightNote
                 hint.MaxWidth = 88; hint.TextTrimming = TextTrimming.CharacterEllipsis;
                 content.Children.Add(hint);
             }
-            project.ToolTip = creating ? "确认添加时新建「" + pending.Name + "」" :
+            project.ToolTip = creating ? (existing == null ? "确认添加时新建「" : "更新任务时新建「") + pending.Name + "」" :
                 pending != null ? "选择已有项目或新建「" + pending.Name + "」" :
                 selected == null ? "选择所属项目" : "所属项目 · " + selected.Name;
             Display(project, content, "down");
@@ -248,25 +273,28 @@ namespace LightNote
 
         void PickRepeat()
         {
+            if (repeatLocked) return;
             owner.PickRepeat(rule, Due != null, delegate(string value) {
                 rule = value;
-                if (rule != null) ShowError(null);
+                if (rule != null || existing != null) ShowError(null);
                 RefreshSchedule(); RefreshTags();
-            }, repeat, anchor: start);
+            }, repeat, anchor: start, existing: existing);
         }
 
         void ChooseBasis(bool afterCompletion)
         {
             var current = RepeatRule.Parse(rule);
-            if (current == null || current.Days.Length != 0 || current.AfterCompletion == afterCompletion) return;
+            if (repeatLocked || current == null || current.Days.Length != 0 || current.AfterCompletion == afterCompletion) return;
             rule = RepeatRule.Make(current.Unit, current.Interval, afterCompletion: afterCompletion);
             RefreshSchedule();
         }
 
         void PickDate()
         {
+            if (plan) return;
             if (rule != null)
             {
+                if (repeatLocked) return;
                 owner.PickDate(start, false, "开始日期", delegate(DateTime? value) {
                     if (!value.HasValue) return;
                     start = value.Value.Date;
@@ -280,7 +308,9 @@ namespace LightNote
                 oneOffDue = value.HasValue ? Planner.DateKey(value.Value) : null;
                 pickedDate = true;
                 start = DefaultStart();
-                tags = MemoTag.ForDate(tags, oneOffDue);
+                // Hide linked tags while changing the draft date. If the original
+                // date is restored before saving, restore its tags as well.
+                if (existing == null) tags = MemoTag.ForDate(tags, oneOffDue);
                 RefreshSchedule(); RefreshTags();
             }, date, selected && !MonthOnly);
         }
@@ -315,6 +345,27 @@ namespace LightNote
             return "执行日 " + String.Join(" · ", dates);
         }
 
+        // The first date of an existing series can be long past. Compute what
+        // is still outstanding, including early or backdated check-ins.
+        string EditForecast(bool after)
+        {
+            var sample = new PlannerTask {
+                CreatedOn = Planner.DateKey(start), Repeat = rule,
+                CompletedDays = existing.CompletedDays,
+                CompletedFor = CompletionDate.SameSchedule(existing, rule, start) ? existing.CompletedFor : null
+            };
+            var day = owner.SelectedDay.Date;
+            var next = after ? Recurrence.Due(sample, DateTime.MaxValue) : Recurrence.Next(sample, day);
+            if (!next.HasValue) return "下次日期超出日历范围";
+            if (next < day) return "本次计划 " + Planner.FormatDate(next.Value, "yyyy.M.d") + " · 已顺延";
+            if (next > day) return "下次 " + Planner.FormatDate(next.Value, "yyyy.M.d");
+            var following = after ? Recurrence.After(rule, day) :
+                day == DateTime.MaxValue.Date ? null : Recurrence.Next(sample, day.AddDays(1));
+            if (!following.HasValue) return "本次 " + Planner.FormatDate(day, "yyyy.M.d");
+            return (after ? "若 " + Planner.FormatDate(day, "M.d") + " 完成，下次 " : "下次 ") +
+                Planner.FormatDate(following.Value, "yyyy.M.d");
+        }
+
         void RefreshSchedule()
         {
             var parsed = RepeatRule.Parse(rule);
@@ -328,20 +379,23 @@ namespace LightNote
             repeat.ToolTip = after ? label + " · 按实际完成日期计算下次安排" :
                 parsed != null && (parsed.Unit == "monthly" || parsed.Unit == "yearly") ?
                 label + " · 按开始日期重复，遇到较短月份则在当月最后一天执行" : label + " · 修改重复方式";
-            dateCaption.Text = rule == null ? "截止日期" : "开始日期";
+            if (repeatLocked) repeat.ToolTip = "完成记录保留原来的重复安排";
+            dateCaption.Text = plan ? "总截止日" : rule == null ? "截止日期" : "开始日期";
             AutomationProperties.SetName(date, "确认任务" + dateCaption.Text);
             preview.Visibility = rule == null ? Visibility.Collapsed : Visibility.Visible;
             validSchedule = true;
             if (rule != null)
             {
-                date.ToolTip = "修改开始日期";
+                date.ToolTip = repeatLocked ? "完成记录保留原来的开始日期" : "修改开始日期";
                 Display(date, Ui.Text(Planner.FormatDate(start, "yyyy.M.d"), 12.5, palette.Ink), "calendar");
                 var first = Recurrence.Next(rule, start, start);
-                validSchedule = first.HasValue && start >= owner.SelectedDay.Date;
+                DateTime earliest = existing == null ? owner.SelectedDay.Date : existing.StartDate;
+                validSchedule = first.HasValue && start >= earliest;
                 preview.Foreground = Ui.Brush(validSchedule ? palette.Muted : palette.Key == "dark" ? "#FFA399" : "#A43D33");
                 if (!validSchedule)
                     preview.Text = !first.HasValue ? "请选择有效的开始日期" :
-                        "开始日期不能早于 " + Planner.FormatDate(owner.SelectedDay, "yyyy.M.d");
+                        "开始日期不能早于 " + Planner.FormatDate(earliest, "yyyy.M.d");
+                else if (existing != null) preview.Text = EditForecast(after);
                 else if (after) preview.Text = "完成后 " + WorkDates.IntervalText(rule) + "再执行";
                 else preview.Text = Forecast(first.Value);
             }
@@ -350,7 +404,7 @@ namespace LightNote
                 DateTime value;
                 bool selected = Planner.TryDate(oneOffDue, reference, out value);
                 string text = !selected ? "无截止日期" : MonthOnly ? TaskRecognition.MonthText(value) : Planner.FormatDate(value, "yyyy.M.d");
-                date.ToolTip = selected ? "修改或清除截止日期" : "选择截止日期";
+                date.ToolTip = plan ? "已完成的分阶段任务保留原总截止日" : selected ? "修改或清除截止日期" : "选择截止日期";
                 Display(date, Ui.Text(text, 12.5, selected ? palette.Ink : palette.Muted), "calendar");
             }
             UpdateConfirm();
@@ -403,8 +457,16 @@ namespace LightNote
                 Tentative = due != null && !pickedDate && prior != null && prior.Tentative,
                 Metric = prior != null && prior.Metric != null && (text == prepared.Text || text.Contains(prior.Metric)) ? prior.Metric : null
             };
+            if (existing != null && due == prepared.DueOn && MemoTag.Same(acceptedTags, prepared.Tags))
+            {
+                // A title or project edit must not silently select a different
+                // primary tag on tasks saved by an earlier version.
+                insight.DateLabel = existing.DateLabel;
+                insight.ProjectEvent = existing.ProjectEvent;
+            }
             var result = new TaskDraft {
-                CommitId = prepared.CommitId, OriginalText = original, Text = text, DueOn = due,
+                CommitId = prepared.CommitId, OriginalText = existing == null ? original : prepared.OriginalText,
+                Text = text, DueOn = due,
                 Repeat = rule, ScheduleFrom = rule == null ? null : Planner.DateKey(start),
                 ProjectId = projectId, ProjectChosen = pickedProject || prepared.ProjectChosen,
                 Tags = acceptedTags, Insight = insight

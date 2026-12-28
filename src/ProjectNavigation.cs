@@ -71,13 +71,11 @@ namespace LightNote
 
         public void FilterProjects(string id)
         {
-            board.CommitEditing();
             if (id != null && id != Project.Unclassified && Project.Find(controller.Store, id) == null) return;
             Note.ProjectFilter = id; DismissNotice(); RefreshPlanner(); controller.Changed(); FocusComposer();
         }
         internal void MoveProject(string from, string to)
         {
-            board.CommitEditing();
             if (!ProjectOrder.Move(Note, controller.Store, from, to)) return;
             RefreshPlanner(); board.ScrollToTop(); controller.Changed(); FocusComposer();
         }
@@ -96,23 +94,15 @@ namespace LightNote
                 Note.GroupByProject = byProject;
                 Note.ManualDeadlineOrder = false;
                 FilterProjects(null);
-            }) : null, pending, reviewEditor == null ? null :
-                (Func<string, int, Project>)((name, color) => pending = reviewEditor.StageProject(name, color)));
+            }) : null, pending, reviewEditor == null && planEditor == null ? null :
+                (Func<string, int, Project>)((name, color) => pending = reviewEditor != null
+                    ? reviewEditor.StageProject(name, color) : planEditor.StageProject(name, color)));
             ShowOverlay(picker, 286, back);
         }
         string ProjectName(string id)
         {
             Project project = Project.Find(controller.Store, id);
             return project == null ? "未分类" : project.Name;
-        }
-        internal void AssignProject(PlannerTask task, IInputElement back)
-        {
-            PickProject(task.ProjectId, false, delegate(string id)
-            {
-                controller.Tasks.SetProject(task, id);
-                RevealProject(task);
-                Notice("已移至「" + ProjectName(id) + "」");
-            }, back);
         }
     }
 }

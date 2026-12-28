@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/icon.svg" width="78" height="78" alt="牛马备忘录图标"></p>
 <h1 align="center">牛马备忘录</h1>
 <p align="center">一张 Windows 桌面便签，记下今天的事，也看得见下个月的截止日。</p>
-<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Setup.msi"><strong>下载 v1.2 安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.2">发布说明</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi"><strong>下载 v1.3 安装版</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip">免安装版</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3">发布说明</a> · <a href="README.en.md">English</a></p>
 
 输入「新建一个设计项目，年前交初稿（评审A7）」并按回车。核对「设计」项目和截止日期，点「确认添加」，任务列表会显示「交初稿」和「春节前」「评审A7」两个标签。
 
-**v1.2 支持先核对再添加、按项目分组和多标签。** 拖动顶部项目调整顺序，点标签即可修改。分阶段任务默认展开，勾完最后一步就自动完成。
+**v1.3 支持自定义重复周期和补记完成日期。** 点任务标题就能在创建时的同一张表单里修改。没有截止日期的任务单独分组，直到完成。
 
 ![左侧核对项目、日期和标签，右侧按项目查看已添加的任务。](docs/tasks.png)
 
@@ -19,15 +19,21 @@
 2. **分项目。** 点输入框旁的「项目」创建分类。不同便签共用项目名称和颜色，各自保存任务、笔记和未写完的草稿。
 3. **拆阶段。** 点左下角的「分阶段任务」，给整个计划定一个截止日，再给构思、初稿和定稿分别定日期。默认展开所有阶段，最后一项勾完后计划自动完成。取消任一阶段的勾选即可重新打开。
 
-**核对识别结果。** 识别出日期、项目或标签后，可以对照原句修改内容，按回车确认，按 Esc 返回草稿。普通短句直接添加。没有日期的任务会每天顺延，直到完成。[任务字段与排序说明](docs/task-fields.md)
+**核对和修改。** 识别到日期、项目、重复或标签时，按回车确认，按 Esc 返回草稿。普通短句直接添加。要改已有任务，点标题或右键选「编辑任务」，改好后点「更新任务」。没有截止日期的普通任务归入「未设截止日期」，跨天保留。
 
 ![左侧展开所有阶段，右侧编辑总截止日和每个阶段的日期。](docs/stages.png)
 
-还可以设重复任务，切到「笔记」写会议记录，或把便签置顶。按 `Ctrl + Shift + N` 新建独立便签，按 `F2` 改名。找不到便签时，右键托盘图标打开「便签列表」。
+## 重复任务怎么算
+
+试试输入「每隔两周换一次猫砂」。如果这次晚了两天，选「按原计划」会保留原来的安排，选「按完成日」会从实际换猫砂的那天再算两周。昨天做完今天才想起来勾，右键点完成框，选昨天即可。
+
+「每周一、周五洗猫碗」会在指定的两天出现。也可以点「重复 → 自定义重复」设置间隔和星期。这些规则在本机识别，无需配置 AI。[任务、重复与排序说明](docs/task-fields.md)
+
+切到「笔记」可以写会议记录。按 `Ctrl + Shift + N` 新建独立便签，点顶部便签名改名。找不到便签时，右键托盘图标打开「便签列表」。
 
 ## 在两台电脑间接着用
 
-先把两台电脑都升级到 v1.2，旧版无法读取含新字段的存档。点右下角的绿色对勾，或打开「… → 存档与同步」。**绿色对勾表示已保存到本机，换电脑时需要手动同步。**
+先把两台电脑都升级到 v1.3，旧版无法读取含新字段的存档。点右下角的绿色对勾，或打开「… → 存档与同步」。**绿色对勾表示已保存到本机，换电脑时需要手动同步。**
 
 1. **单位电脑**　点「创建存档」，把 `.niuma` 文件存到 U 盘。可以设置密码。
 2. **家里电脑**　点「选择存档」，打开同一份文件，核对合并预览后点「合并并使用」。
@@ -47,12 +53,12 @@
 
 | 下载 | 怎么打开 | 默认数据目录 |
 | --- | --- | --- |
-| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
-| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
+| [安装版 MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi) | 双击安装，从开始菜单打开「牛马备忘录」 | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
+| [免安装版 ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip) | 解压到可写文件夹，运行 `LightNote.exe` | 程序旁的 `Data` 文件夹 |
 
-**从 v1.0、v1.0.1 或 v1.1 升级**，先右键托盘图标选「退出」，把整个 `Data` 文件夹复制到其他位置。安装版直接运行新版 MSI，免安装版解压到原目录并保留 `Data`。首次启动会自动升级数据格式。若要回到旧版，请使用升级前的备份，旧版无法读取新格式。
+**从 v1.0、v1.0.1、v1.1 或 v1.2 升级**，先右键托盘图标选「退出」，把整个 `Data` 文件夹复制到其他位置。安装版直接运行新版 MSI，免安装版解压到原目录并保留 `Data`。首次启动会自动升级数据格式。若要回到旧版，请使用升级前的备份，旧版无法读取新格式。
 
-v1.2 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.2)下载，可用 [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/SHA256SUMS.txt) 核对文件。通过 Windows 设置卸载安装版会保留数据目录。
+v1.3 未做代码签名。请从[正式发布页](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3)下载，可用 [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/SHA256SUMS.txt) 核对文件。通过 Windows 设置卸载安装版会保留数据目录。
 
 ### 可选的 AI 识别
 

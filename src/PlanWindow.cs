@@ -13,7 +13,7 @@ namespace LightNote
         UIElement planPlate;
         IInputElement planReturn;
 
-        // A calendar or project list temporarily replaces the form. Bring the same
+        // A calendar, project list or tag picker temporarily replaces the form. Bring the same
         // controls back so text selection, undo, dates and scroll position survive.
         bool KeepPlanOpen(bool restoreFocus)
         {
@@ -57,7 +57,6 @@ namespace LightNote
         internal void EditPlan(PlannerTask task, string stageId = null, TaskDraft command = null, string planText = null)
         {
             if (task != null && (task.NoteId != Note.Id || task.Done || task.Repeat != null || !controller.Store.PlannerTasks.Contains(task))) return;
-            board.CommitEditing();
             if (task != null) { controller.CancelRecognition(task); RefreshPlanner(); }
             var draft = task == null && Note.Drafts.Count == 1 && Note.Drafts[0].Repeat == null ? Note.Drafts[0] : null;
             string commandSource = command == null ? null : command.Text;
@@ -86,12 +85,13 @@ namespace LightNote
             DateTime? due = task != null ? (task.MonthOnly ? null : task.DueDate) :
                 draft != null && Planner.TryDate(draft.DueOn, selectedDay, out date) ? (DateTime?)date : null;
             var originalStages = task == null ? null : task.Stages;
+            var originalTags = task == null ? null : MemoTag.CopyOf(MemoTag.Read(task));
             var initial = parts == null ? null : parts.Skip(1).Select(part => new PlanStage { Text = part }).ToList();
             string originalDue = task == null ? null : task.DueOn;
             bool originalMonth = task != null && task.MonthOnly;
             var reference = controller.SchedulingDay(selectedDay);
             var editor = new PlanEditor(this, controller, palette, reference, text, due, project, originalStages,
-                task == null ? null : MemoTag.Read(task).Where(t => t.Kind == "time" && !t.Hidden &&
+                task == null ? null : originalTags.Where(t => t.Kind == "time" && !t.Hidden &&
                     t.LinkedDue != null && t.LinkedDue == task.DueOn && HolidayCalendar.IsLabel(t.Text)).Select(t => t.Text).FirstOrDefault(),
                 delegate { CloseOverlay(true); },
                 delegate(string title, DateTime finalDate, string projectId, List<PlanStage> stages)
@@ -100,7 +100,8 @@ namespace LightNote
                     // is safe to accept, including a new choice made in the editor.
                     bool removed = task != null && task.ProjectId == null && project != null && Project.Find(controller.Store, project) == null;
                     if (task != null && (!Object.ReferenceEquals(originalStages, task.Stages) || task.Text != text ||
-                        (task.ProjectId != project && !removed) || task.DueOn != originalDue || task.MonthOnly != originalMonth))
+                        (task.ProjectId != project && !removed) || task.DueOn != originalDue || task.MonthOnly != originalMonth ||
+                        (planEditor.EditedTags != null && !MemoTag.Same(originalTags, MemoTag.Read(task)))))
                         throw new ArgumentException("任务已有更新，请重新打开。");
                     string original = task == null && (command != null || routed || parts != null) ? commandSource ?? draftSource :
                         planEditor.SourceTitle ?? (task == null ? text.Trim() : null);
@@ -110,7 +111,8 @@ namespace LightNote
                     var creating = planEditor.PendingProject;
                     bool explicitRoute = routed || projectId != project || (draft != null && draft.ProjectChosen);
                     var saved = controller.Tasks.SavePlan(task, title, finalDate, projectId, stages, selectedDay, Note.Id,
-                        original, planEditor.CalendarLabel, consume ? draft.CommitId : null, creating, consume ? draft.Tags : null);
+                        original, planEditor.CalendarLabel, consume ? draft.CommitId : null, creating,
+                        task != null ? planEditor.EditedTags : consume ? draft.Tags : null);
                     if (command != null) composer.ConsumePlanDraft(command);
                     else if (consume) composer.ConsumePlanDraft(draft);
                     CloseOverlay(false);
@@ -123,7 +125,7 @@ namespace LightNote
                     }
                     controller.Flush();
                     if (task == null) composer.FocusFirst();
-                }, initial, pending, existingTask: task != null);
+                }, initial, pending, existingTask: task != null, initialTags: originalTags);
             ShowOverlay(editor, 410, quickAction);
             planEditor = editor;
             editor.Start(stageId);

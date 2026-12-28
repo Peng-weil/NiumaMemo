@@ -92,10 +92,10 @@ namespace LightNote
                     check(bowl.CompletedDays.Count == 2 && Recurrence.Next(bowl, friday) == monday.AddDays(7),
                         "周五可再次勾选，周一的完成记录保留");
                     visit(friday.AddDays(1));
-                    click("编辑重复安排：洗猫碗"); click("自定义重复"); click("增加间隔");
+                    click("编辑重复安排：洗猫碗"); click("编辑任务"); click("确认任务重复"); click("自定义重复"); click("增加间隔");
                     check(preview("2027.1.11") && preview("2027.1.15") && !preview("2027.1.4"),
                         "已有任务编辑时沿用原起点，预览从当前查看日开始");
-                    click("应用重复设置");
+                    click("应用重复设置"); click("更新任务");
                     check(bowl.Repeat == "weekly:2:15" && bowl.CompletedDays.Count == 2 &&
                         Recurrence.Next(bowl, friday) == monday.AddDays(14), "改为隔周后保留原有打卡，实际日程和预览一致");
 
@@ -134,10 +134,10 @@ namespace LightNote
                         MonthUiTests.Visible<TextBlock>(rollingRow()).Any(t => t.Text.Trim() == "已顺延2天") &&
                         MonthUiTests.Named<CheckBox>(view, "完成：换猫砂").ToolTip.ToString().Contains("2027.1.12"),
                         "晚两天仍可勾选同一条待办，在勾选前能预知新的下次日期");
-                    click("修改重复安排：换猫砂"); click("自定义重复");
+                    click("修改重复安排：换猫砂"); click("确认任务重复"); click("自定义重复");
                     check(selected("按完成日") && preview("若 12.29 完成，下次为 2027.1.12"),
                         "已有循环的编辑预览按顺延后的日期模拟");
-                    click("应用重复设置");
+                    click("应用重复设置"); click("更新任务");
                     complete("换猫砂");
                     check(rollingTask.CompletedDays.Single() == "2026-12-29" && !Planner.IsPending(rollingTask, late) &&
                         MonthUiTests.Visible<TextBlock>(view).Any(t => t.Text.Contains("下次 2027.1.12")),
@@ -149,10 +149,10 @@ namespace LightNote
                     visit(late.AddDays(1));
                     check(rollingRow().Group == WorkGroup.Upcoming &&
                         button("查看下次重复 2027-01-12：换猫砂").IsEnabled, "次日预告正确跳过原定的 1 月 10 日");
-                    click("编辑重复安排：换猫砂"); click("改为按原计划算");
+                    click("编辑重复安排：换猫砂"); click("编辑任务"); click("按原计划"); click("更新任务");
                     check(button("查看下次重复 2027-01-10：换猫砂").IsEnabled && Planner.DoneOn(rollingTask, late),
                         "切回原计划保持首次起点，实际完成记录仍可查看");
-                    click("编辑重复安排：换猫砂"); click("改为按完成日算");
+                    click("编辑重复安排：换猫砂"); click("编辑任务"); click("按完成日"); click("更新任务");
                     click("查看下次重复 2027-01-12：换猫砂");
                     check(window.SelectedDay == late.AddDays(14) && rollingRow().Group == WorkGroup.Daily,
                         "再次切换为按完成日可直接跳到实际勾选日后的第 14 天");

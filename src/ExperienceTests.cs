@@ -246,14 +246,15 @@ namespace LightNote
                 Action<PlannerTask> menu = delegate(PlannerTask task)
                 {
                     TaskRowView item = row(task);
-                    window.TaskMenu(task, item.BeginEdit, delegate { }, Visible<CheckBox>(item).Single());
+                    window.TaskMenu(task, Visible<CheckBox>(item).Single());
                     layout();
                 };
                 menu(first);
                 check(CompactCommand(Named<Button>(view, "编辑任务")), "任务菜单与托盘菜单的圆角一致");
                 click("编辑任务");
-                Visible<TextBox>(row(first)).Single().Text = "回复客户邮件";
-                window.CommitEditing(); layout();
+                Named<TextBox>(view, "确认任务标题").Text = "回复客户邮件";
+                check(first.Text == "给客户回函" && !Visible<TextBox>(row(first)).Any(), "修改标题先保留在编辑弹窗内");
+                click("更新任务");
                 check(store.PlannerTasks.Count == 2 && first.Text == "回复客户邮件" && row(first).Task == first,
                     "任务菜单可原位修改标题，保存仍是同一条任务");
                 Visible<CheckBox>(row(daily)).Single().IsChecked = true;

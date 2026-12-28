@@ -38,16 +38,55 @@ namespace LightNote
         internal void ReviewTask(TextBox input, DateTime reference, TaskDraft prepared, Project pending,
             string status, Action<TaskDraft, Project, Action> accept)
         {
+            ShowTaskReview(input, reference, input.Text, prepared, pending, status, accept, null);
+        }
+
+        internal void EditTask(PlannerTask task, IInputElement back)
+        {
+            if (OverlayOpen || task == null || task.NoteId != Note.Id || !controller.Store.PlannerTasks.Contains(task)) return;
+            if (task.HasStages && !task.Done) { EditPlan(task); return; }
+
+            // Edit a detached snapshot. A delayed recognition result should never
+            // replace what the user is reviewing or change it after cancellation.
+            if (controller.RecognitionStatus(task) != null)
+            {
+                controller.CancelRecognition(task);
+                RefreshPlanner();
+            }
+            var day = selectedDay;
+            var snapshot = ArchiveJson.Copy(task);
+            var draft = TaskService.EditDraft(snapshot);
+            ShowTaskReview(back, controller.SchedulingDay(day), snapshot.OriginalText ?? snapshot.Text,
+                draft, null, null, delegate(TaskDraft result, Project project, Action close) {
+                    if (selectedDay != day || !controller.Store.PlannerTasks.Contains(task) ||
+                        task.NoteId != Note.Id || !ArchiveJson.Same(task, snapshot))
+                        throw new ArgumentException("任务或日期已变化，请重新打开编辑。");
+                    controller.Tasks.UpdateTask(task, result, project, day);
+                    close();
+                    RevealProject(task);
+                    if (task.Repeat != null && (snapshot.Repeat != task.Repeat || task.ScheduleStart != snapshot.ScheduleStart))
+                    {
+                        var next = Recurrence.Next(task, day);
+                        if (next.HasValue) Notice(WorkDates.RuleLabel(task.Repeat) + (next == day
+                            ? " · 本次待完成" : " · 下次 " + Planner.FormatDate(next.Value, "yyyy.M.d")));
+                    }
+                    if (!ArchiveJson.Same(task, snapshot)) controller.SaveCommand();
+                }, snapshot);
+        }
+
+        void ShowTaskReview(IInputElement back, DateTime reference, string original, TaskDraft prepared,
+            Project pending, string status, Action<TaskDraft, Project, Action> accept, PlannerTask existing)
+        {
             // A slow reply must not displace an open picker or a different editor.
             if (OverlayOpen) return;
             TaskReview editor = null;
-            editor = new TaskReview(this, controller.Store, palette, reference, input.Text, prepared, pending, status,
+            editor = new TaskReview(this, controller.Store, palette, reference, original, prepared, pending, status,
                 delegate(TaskDraft result) {
                     if (reviewEditor != editor || reviewPlate != null) return;
-                    accept(result, editor.PendingProject, delegate { CloseOverlay(false); });
-                }, delegate { if (reviewEditor == editor) CloseOverlay(true); });
+                    accept(result, editor.PendingProject, delegate { CloseOverlay(existing != null); });
+                }, delegate { if (reviewEditor == editor) CloseOverlay(true); }, existing);
             reviewEditor = editor;
-            ShowOverlay(editor, 390, input, editor.TitleField);
+            ShowOverlay(editor, 390, back, editor.TitleField);
         }
     }
 

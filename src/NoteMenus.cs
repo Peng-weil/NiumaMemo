@@ -183,10 +183,9 @@ namespace LightNote
         sealed class RepeatChoices : StackPanel { }
 
         public void PickRepeat(string current, bool dated, Action<string> choose, IInputElement back,
-            Action changeStart = null, DateTime? anchor = null, PlannerTask existing = null)
+            DateTime? anchor = null, PlannerTask existing = null)
         {
             var menu = new RepeatChoices { Margin = new Thickness(5) };
-            if (existing != null && AddCompletionCommand(menu, existing, back)) Divide(menu);
             if (dated)
             {
                 var hint = Ui.Text("改为重复后，不再单设截止日期", 11, palette.Muted);
@@ -213,16 +212,6 @@ namespace LightNote
                 }, delegate { CloseOverlay(true); });
                 ShowOverlay(editor, 338, back, editor.Interval);
             }, "设置间隔、重复日或下次起算方式", custom ? WorkDates.ShortRule(frequency) : null, false, custom);
-            if (current != null && changeStart != null && anchor.HasValue)
-            {
-                Divide(menu);
-                if (parsed != null && parsed.Days.Length == 0)
-                    Command(menu, "repeat", after ? "改为按原计划算" : "改为按完成日算",
-                        delegate { choose(RepeatRule.Make(parsed.Unit, parsed.Interval, afterCompletion: !after)); },
-                        after ? "从原开始日期排期，完成得早晚不改变计划" : "到期未完成时保留在待办，勾选后再计算下次日期");
-                Command(menu, "calendar", "开始日期", changeStart, "调整重复任务的起始日期",
-                    Planner.FormatDate(anchor.Value, "yyyy.M.d"));
-            }
             if (reviewEditor != null)
             {
                 ShowOverlay(menu, 206, back);
@@ -240,9 +229,11 @@ namespace LightNote
             return true;
         }
 
-        public void TaskMenu(PlannerTask task, Action edit, Action schedule, IInputElement back, Point? pointer = null)
+        internal void TaskMenu(PlannerTask task, IInputElement back, Point? pointer = null)
         {
             var menu = CommandList();
+            Command(menu, "pencil", "编辑任务", delegate { EditTask(task, back); },
+                task.HasStages && !task.Done ? "修改总任务、项目、标签及各阶段安排" : "统一修改标题、项目、日期和标签", "F2");
             if (AddCompletionCommand(menu, task, back) && task.Repeat != null && task.CompletedDays != null &&
                 !Planner.DoneOn(task, selectedDay))
             {
@@ -255,18 +246,10 @@ namespace LightNote
             }
             if (task.ClosedEarly && task.CompletedOn == Planner.DateKey(selectedDay))
                 Command(menu, "repeat", "重新打开任务", delegate { controller.Tasks.Complete(task, false, selectedDay); board.Reveal(task); }, "保留原有阶段进度");
-            if (!task.HasStages || task.Done) Command(menu, "pencil", "编辑任务", edit, null, "F2");
-            if (task.Repeat == null && !task.Done && !Planner.DoneOn(task, selectedDay))
-                Command(menu, "stages", task.HasStages ? "编辑分阶段任务" : "拆为分阶段任务",
-                    delegate { EditPlan(task); }, "设置总截止日和每一步的日期");
+            if (!task.HasStages && task.Repeat == null && !task.Done && !Planner.DoneOn(task, selectedDay))
+                Command(menu, "stages", "拆为分阶段任务", delegate { EditPlan(task); }, "设置总截止日和每一步的日期");
             if (!String.IsNullOrWhiteSpace(task.OriginalText) && !String.Equals(task.OriginalText, task.Text, StringComparison.Ordinal))
                 Command(menu, "note", "查看原文", delegate { ShowTaskOriginal(task.OriginalText, back); });
-            Command(menu, "projects", "设置项目", delegate { AssignProject(task, back); });
-            Command(menu, "tag", "编辑标签", delegate { EditTags(task, back); }, "添加、修改或隐藏时间标签和节点标签");
-            if (!task.HasStages && !Planner.DoneOn(task, selectedDay) && task.Repeat == null)
-                Command(menu, "calendar", "截止日期", schedule);
-            if (!task.HasStages && task.StartDate <= selectedDay && (!Planner.DoneOn(task, selectedDay) || task.Repeat != null))
-                Command(menu, "repeat", "重复", delegate { ChangeRepeat(task, back); }, WorkDates.RuleLabel(task.Repeat), WorkDates.ShortRule(task.Repeat));
             Divide(menu);
             Command(menu, "trash", "删除任务", delegate
             {

@@ -47,6 +47,7 @@ namespace LightNote
         string projectId;
         Project proposal;
         internal Project PendingProject { get { return proposal != null && proposal.Id == projectId ? proposal : null; } }
+        internal List<MemoTag> EditedTags { get; private set; }
         bool projectRemoved;
         bool changed, loading = true;
         internal bool HasChanges { get { return changed; } }
@@ -55,7 +56,7 @@ namespace LightNote
         internal PlanEditor(NoteWindow owner, Controller controller, Palette p, DateTime reference, string title,
             DateTime? due, string projectId, List<PlanStage> stages, string calendarLabel, Action close,
             Action<string, DateTime, string, List<PlanStage>> commit, List<PlanStage> suggestions = null,
-            Project pendingProject = null, bool existingTask = false)
+            Project pendingProject = null, bool existingTask = false, List<MemoTag> initialTags = null)
         {
             this.owner = owner; this.controller = controller; this.p = p; this.reference = reference;
             this.close = close; this.commit = commit; this.projectId = projectId;
@@ -81,7 +82,10 @@ namespace LightNote
             Place(main.Row, 1);
 
             var label = Columns(0, 79, 24);
-            Put(label, Ui.Text("执行阶段", 11.5, p.Muted), 0);
+            var stageLabel = new StackPanel { Orientation = Orientation.Horizontal };
+            stageLabel.Children.Add(Ui.Text("执行阶段", 11.5, p.Muted));
+            if (existingTask) stageLabel.Children.Add(TagButton(initialTags ?? new List<MemoTag>()));
+            Put(label, stageLabel, 0);
             var dateLabel = Ui.Text("截止日期", 11.5, p.Muted);
             dateLabel.HorizontalAlignment = HorizontalAlignment.Center;
             Put(label, dateLabel, 1);
@@ -117,7 +121,7 @@ namespace LightNote
             add.HorizontalAlignment = HorizontalAlignment.Left;
             Put(actions, add, 0);
             Put(actions, Small("取消", "取消编辑计划", close), 1);
-            var submit = Primary(splitting ? "保存阶段" : existingTask ? "保存" : "创建任务", "保存分阶段任务", Submit);
+            var submit = Primary(splitting ? "保存阶段" : existingTask ? "更新任务" : "创建任务", "保存分阶段任务", Submit);
             submit.ToolTip = "保存总任务和全部阶段 · Ctrl+Enter";
             Put(actions, submit, 2); Place(actions, 5);
             discard = Columns(0, -1, -1);
@@ -158,6 +162,34 @@ namespace LightNote
             b.Margin = new Thickness(6, 0, 0, 0); b.Padding = new Thickness(12, 4, 12, 4);
             b.Background = Ui.Brush(p.Accent); b.Foreground = Ui.Brush(p.Paper);
             b.MinHeight = 28; return b;
+        }
+        Button TagButton(List<MemoTag> initial)
+        {
+            Button button = null;
+            button = Small("标签", "分阶段任务标签", delegate
+            {
+                var due = main.EffectiveDate;
+                var current = MemoTag.ForDate(EditedTags ?? initial, due.HasValue ? Planner.DateKey(due.Value) : null);
+                owner.ShowTags(current, button, delegate(List<MemoTag> values)
+                {
+                    var edited = MemoTag.Edited(current, values);
+                    if (MemoTag.Same(current, edited)) return;
+                    EditedTags = edited;
+                    Change();
+                });
+            });
+            button.MinHeight = 20;
+            button.Padding = new Thickness(5, 0, 5, 0);
+            button.Margin = new Thickness(8, 0, 0, 0);
+            button.Background = Ui.Brush(p.Line);
+            button.ToolTip = "编辑总任务的标签";
+            return button;
+        }
+        internal Project StageProject(string name, int color)
+        {
+            proposal = InputWorkflow.NewProject(controller.Store, new TaskDraft(), name);
+            proposal.Color = color;
+            return proposal;
         }
         void PickProject()
         {

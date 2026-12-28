@@ -22,7 +22,7 @@ namespace LightNote
             return button;
         }
 
-        internal static void Render(Button button, List<MemoTag> tags, Palette p, bool preview)
+        internal static void Render(Button button, List<MemoTag> tags, Palette p, bool preview, bool onTask = false)
         {
             var shown = tags.Where(t => !t.Hidden).OrderBy(t => t.Kind == "time" ? 0 : 1).ToList();
             button.Visibility = shown.Count > 0 || preview ? Visibility.Visible : Visibility.Collapsed;
@@ -42,7 +42,7 @@ namespace LightNote
             }
             button.Content = strip;
             var lines = tags.Select(t => t.Category + "  " + t.Text + (t.Hidden ? "（已隐藏）" : "")).ToList();
-            lines.Add("点击编辑标签");
+            lines.Add(onTask ? "点击打开「编辑任务」" : "点击编辑标签");
             string tip = String.Join("\n", lines);
             button.ToolTip = new TextBlock { Text = tip, TextWrapping = TextWrapping.Wrap, MaxWidth = 270 };
             AutomationProperties.SetHelpText(button, tip);
@@ -61,17 +61,5 @@ namespace LightNote
             ShowOverlay(editor, 344, back);
         }
 
-        internal void EditTags(PlannerTask task, IInputElement back)
-        {
-            if (controller.RecognitionStatus(task) != null)
-            {
-                controller.CancelRecognition(task);
-                RefreshPlanner();
-            }
-            ShowTags(MemoTag.Read(task), back, delegate(List<MemoTag> tags) {
-                controller.Tasks.SetTags(task, tags);
-                controller.SaveCommand();
-            });
-        }
     }
 }

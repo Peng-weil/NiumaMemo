@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/icon.svg" width="78" height="78" alt="Niuma Memo icon"></p>
 <h1 align="center">Niuma Memo · 牛马备忘录</h1>
 <p align="center">A Windows sticky note for today’s tasks and next month’s deadlines.</p>
-<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Setup.msi"><strong>Download v1.2 installer</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Portable.zip">Portable ZIP</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.2">Release notes</a> · <a href="README.md">简体中文</a></p>
+<p align="center"><a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi"><strong>Download v1.3 installer</strong></a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip">Portable ZIP</a> · <a href="https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3">Release notes</a> · <a href="README.md">简体中文</a></p>
 
 Type “新建一个设计项目，年前交初稿（评审A7）” and press Enter. Review the Design project and due date, then click 确认添加. The task appears as 交初稿 (submit the draft) with two tags, 春节前 (before Spring Festival) and 评审A7 (review A7).
 
-**New in v1.2**　Review recognized tasks before saving. Drag projects to reorder groups and click a tag to edit it. Plans show all stages and finish automatically when you check the last step.
+**New in v1.3**　Set custom schedules and record the day you actually finished a task. Click a task title to edit it in the same form you used to create it. Tasks without deadlines have their own group.
 
 **The interface and date parser use Simplified Chinese.** This page explains the controls in English.
 
@@ -21,15 +21,21 @@ Skip the tour at any time or replay it from **… → 使用指引** (Guide). It
 2. **Group by project.** Use 项目 beside the input box to create a project. Notes share project names and colors. Each note keeps its own tasks, text and drafts.
 3. **Plan in stages.** Select 分阶段任务 at the bottom left. Set an overall deadline, then give each step its own due date. Plans open expanded. Checking the last step completes the plan. Uncheck any step to reopen it.
 
-**Review a task.** When the app detects a project, deadline or tags, check them against the original sentence. Press Enter in the title field to save, or Esc to return to the draft. Plain tasks go straight into the list. Undated tasks carry over until you finish them.
+**Review and edit.** Check the project, dates, repeat settings and tags before saving. Press Enter in the title field to save or Esc to return to the draft. Plain tasks go straight into the list. Click a title or right-click and choose 编辑任务 (Edit task), then select 更新任务 (Update task). One-off tasks without a deadline stay in 未设截止日期 until you finish them.
 
 ![An expanded plan with all its steps, and an editor with three deadlines.](docs/stages.png)
 
-Set recurring tasks, pin a window, or switch to 笔记 for meeting notes. Press `Ctrl + Shift + N` for a separate note and `F2` to rename it. To find a hidden note, right-click the tray icon and choose 便签列表.
+## Recurring tasks
+
+Try “每隔两周换一次猫砂” (change the cat litter every two weeks). If you finish two days late, 按原计划 keeps the original schedule. 按完成日 schedules the next change two weeks after you actually finished. To log yesterday’s work today, right-click the checkbox and pick yesterday.
+
+“每周一、周五洗猫碗” schedules a task for Mondays and Fridays. Choose 重复 → 自定义重复 to adjust the interval and weekdays. These schedules work offline without AI. [Task and schedule guide in Chinese](docs/task-fields.md)
+
+Switch to 笔记 for meeting notes. Press `Ctrl + Shift + N` for a separate note and click its name to rename it. To find a hidden note, right-click the tray icon and choose 便签列表.
 
 ## Switch between two PCs
 
-Upgrade both PCs to v1.2 before syncing. Older versions cannot read archives with new fields. Click the green check at the bottom right or open **… → 存档与同步** (Archives and sync). **The check means your changes are saved locally. Sync manually when switching PCs.**
+Upgrade both PCs to v1.3 before syncing. Older versions cannot read archives with new fields. Click the green check at the bottom right or open **… → 存档与同步** (Archives and sync). **The check means your changes are saved locally. Sync manually when switching PCs.**
 
 1. **At work**, select 创建存档 (Create archive) and save the `.niuma` file on a USB drive. You can set a password.
 2. **At home**, select 选择存档 (Choose archive), open the same file, check the proposed changes and click 合并并使用 (Merge and use).
@@ -49,12 +55,12 @@ For 64-bit Windows 10 / 11 with .NET Framework 4.8. Choose one edition. Each use
 
 | Download | Open the app | Default data directory |
 | --- | --- | --- |
-| [Installer MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Setup.msi) | Double-click the MSI, then open 牛马备忘录 from Start | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
-| [Portable ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/NiumaMemo-v1.2-Portable.zip) | Extract to a writable folder and run `LightNote.exe` | `Data` beside the executable |
+| [Installer MSI](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Setup.msi) | Double-click the MSI, then open 牛马备忘录 from Start | `%LOCALAPPDATA%\Programs\NiumaMemo\Data` |
+| [Portable ZIP](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/NiumaMemo-v1.3-Portable.zip) | Extract to a writable folder and run `LightNote.exe` | `Data` beside the executable |
 
-**Upgrading from v1.0, v1.0.1 or v1.1?** Right-click the tray icon, choose 退出 (Exit) and copy the entire `Data` folder somewhere safe. Run the new MSI or extract the portable ZIP into the existing folder, keeping `Data`. On first launch, v1.2 upgrades the data format automatically. Older versions cannot read the new format. Use your pre-upgrade backup if you need to go back.
+**Upgrading from v1.0, v1.0.1, v1.1 or v1.2?** Right-click the tray icon, choose 退出 (Exit) and copy the entire `Data` folder somewhere safe. Run the new MSI or extract the portable ZIP into the existing folder, keeping `Data`. On first launch, v1.3 upgrades the data format automatically. Older versions cannot read the new format. Use your pre-upgrade backup if you need to go back.
 
-The v1.2 binaries are unsigned. Download from the [release page](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.2) and compare the file hash with [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.2/SHA256SUMS.txt). Uninstalling through Windows Settings preserves your data directory.
+The v1.3 binaries are unsigned. Download from the [release page](https://github.com/Peng-weil/NiumaMemo/releases/tag/v1.3) and compare the file hash with [SHA256SUMS.txt](https://github.com/Peng-weil/NiumaMemo/releases/download/v1.3/SHA256SUMS.txt). Uninstalling through Windows Settings preserves your data directory.
 
 ### Optional AI recognition
 

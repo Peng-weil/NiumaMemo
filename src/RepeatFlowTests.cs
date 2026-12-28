@@ -85,8 +85,9 @@ namespace LightNote
                     visit(sunday.AddDays(1));
                     check(board.PendingCount == 4 && row(weekday).Group == WorkGroup.Daily && row(water).Group == WorkGroup.Upcoming,
                         "星期一工作日任务转为可勾选，周任务恢复预告");
-                    click("编辑重复安排：换一次猫砂"); click("开始日期");
+                    click("编辑重复安排：换一次猫砂"); click("编辑任务"); click("确认任务开始日期");
                     field("输入日期").Text = "2027-01-31"; click("确认输入的日期");
+                    click("更新任务");
                     check(litter.ScheduleFrom == "2027-01-31" && Planner.DoneOn(litter, sunday) &&
                         Recurrence.Next(litter, new DateTime(2027, 2, 1)) == new DateTime(2027, 2, 28),
                         "从预告行调整月末起点，旧打卡不丢失，二月正确取月底");

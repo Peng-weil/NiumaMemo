@@ -31,7 +31,7 @@ namespace LightNote
                         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); layout();
                     };
                     Action<PlannerTask> menu = task => {
-                        window.TaskMenu(task, delegate {}, delegate {}, field("新增任务 1")); layout();
+                        window.TaskMenu(task, field("新增任务 1")); layout();
                     };
                     var service = controller.Tasks;
                     visit(day);

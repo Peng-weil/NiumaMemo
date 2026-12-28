@@ -294,10 +294,6 @@ namespace LightNote
         }
 
         internal bool HasFocusedTask { get { return IsKeyboardFocusWithin && rows.Values.Any(r => r.IsKeyboardFocusWithin); } }
-        public void CommitEditing()
-        {
-            foreach (var row in rows.Values.ToArray()) row.Commit();
-        }
         public bool Reveal(PlannerTask task)
         {
             TaskRowView row; if (!rows.TryGetValue(task.Id, out row)) return false;
@@ -391,12 +387,12 @@ namespace LightNote
             check.Visibility == Visibility.Visible ? (IInputElement)check : stageToggle; } }
         internal bool CanMove { get { return Group != WorkGroup.Finished && Group != WorkGroup.Upcoming; } }
         Button schedule;
-        readonly TextBox edit;
+        readonly Button titleButton;
         readonly Button date, projectButton;
         readonly Grid handle;
         readonly Border marker, location;
         FrameworkElement grip, recognitionMark;
-        bool editing, updating, dragging, showProject, showDate;
+        bool updating, dragging, showProject, showDate;
         Point dragOrigin;
         DateTime day;
 
@@ -454,7 +450,7 @@ namespace LightNote
                 owner.PickCompletionDate(Task, check);
             };
             check.PreviewMouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e) {
-                if (editing || CompletionDate.For(Task, day, controller.Today) == null) return;
+                if (CompletionDate.For(Task, day, controller.Today) == null) return;
                 e.Handled = true;
                 owner.PickCompletionDate(Task, check);
             };
@@ -464,31 +460,25 @@ namespace LightNote
                 controller.Tasks.Complete(Task, false, day);
                 board.Reveal(Task);
             };
-            const double textInset = 4;
-            Grid textArea = new Grid { Margin = new Thickness(textInset, 2, 3, 2), Background = Brushes.Transparent };
-            label = Ui.Text(task.Text, 15, "#344735"); label.TextWrapping = TextWrapping.Wrap; label.Cursor = Cursors.IBeam;
+            label = Ui.Text(task.Text, 15, "#344735"); label.TextWrapping = TextWrapping.Wrap;
             label.HorizontalAlignment = HorizontalAlignment.Left;
-            ToolTipService.SetInitialShowDelay(label, 850);
-            ToolTipService.SetShowDuration(label, 3000);
             AutomationProperties.SetAutomationId(label, "TaskTitle");
-            textArea.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) { if (!editing) { BeginEdit(); e.Handled = true; } };
-            textArea.Children.Add(label);
-            edit = Ui.Input("编辑任务内容", "", 15, "#344735"); edit.Visibility = Visibility.Collapsed;
-            edit.TextWrapping = TextWrapping.Wrap; edit.MaxHeight = 135; edit.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            textArea.Children.Add(edit);
-            edit.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { Commit(); owner.FocusComposer(); e.Handled = true; }
-                else if (e.Key == Key.Escape) { EndEdit(); owner.FocusComposer(); e.Handled = true; }
-            };
-            edit.LostKeyboardFocus += delegate { if (editing) Commit(); };
+            titleButton = Ui.Button("", "编辑任务", BeginEdit);
+            titleButton.Content = label;
+            titleButton.MinHeight = 0;
+            titleButton.Background = Brushes.Transparent;
+            titleButton.BorderThickness = titleButton.Padding = new Thickness(0);
+            titleButton.HorizontalContentAlignment = HorizontalAlignment.Left;
+            titleButton.Margin = new Thickness(4, 2, 3, 2);
+            titleButton.Cursor = Cursors.Hand;
+            ToolTipService.SetInitialShowDelay(titleButton, 850);
             var body = new DockPanel();
             Grid.SetColumn(body, 2); row.Children.Add(body);
             BuildStages(row, body);
             var title = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            title.Children.Add(textArea); body.Children.Add(title);
+            title.Children.Add(titleButton); body.Children.Add(title);
 
-            projectButton = Ui.Button("", "设置项目", delegate { owner.AssignProject(Task, projectButton); });
+            projectButton = Ui.Button("", "所属项目", delegate { owner.EditTask(Task, projectButton); });
             projectButton.MinHeight = 22; projectButton.Padding = new Thickness(0);
             projectButton.VerticalAlignment = VerticalAlignment.Center;
             projectButton.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -496,7 +486,7 @@ namespace LightNote
             date = Ui.Button("", "设置截止日期", PickSchedule);
             AutomationProperties.SetAutomationId(date, "TaskDate");
             Grid.SetColumn(date, 3); row.Children.Add(date);
-            tagButton = TagViews.Create("编辑标签", delegate { owner.EditTags(Task, tagButton); });
+            tagButton = TagViews.Create("编辑标签", delegate { owner.EditTask(Task, tagButton); });
             tagButton.HorizontalAlignment = HorizontalAlignment.Left;
             tagButton.MaxWidth = Double.PositiveInfinity;
             tagButton.MinHeight = 18;
@@ -507,47 +497,31 @@ namespace LightNote
             Grid.SetRowSpan(marker, 2); Grid.SetColumnSpan(marker, 5); row.Children.Add(marker); Child = row;
             IsKeyboardFocusWithinChanged += delegate { Hover(); };
             MouseEnter += delegate { Hover(); }; MouseLeave += delegate { Hover(); };
-            MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { if (!editing) { Menu(e.GetPosition((IInputElement)owner.Content)); e.Handled = true; } };
+            MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { Menu(e.GetPosition((IInputElement)owner.Content)); e.Handled = true; };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
                 Key key = e.Key == Key.System ? e.SystemKey : e.Key;
-                if (editing) return;
                 if (key == Key.Apps) { Menu(); e.Handled = true; }
                 if (key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None)
                 {
                     e.Handled = true;
-                    if (!e.IsRepeat)
-                    {
-                        if (Task.HasStages && !Task.Done) owner.EditPlan(Task);
-                        else BeginEdit();
-                    }
+                    if (!e.IsRepeat) BeginEdit();
                 }
                 if (Keyboard.Modifiers == ModifierKeys.Alt && CanMove && (key == Key.Up || key == Key.Down))
                 { board.Step(this, key == Key.Up ? -1 : 1); e.Handled = true; }
             };
         }
 
-        void Menu(Point? pointer = null) { owner.TaskMenu(Task, BeginEdit, PickSchedule, TaskAnchor, pointer); }
-        void CancelRecognition()
-        {
-            controller.CancelRecognition(Task);
-            if (recognitionMark == null) return;
-            SetRecognitionStatus(controller.RecognitionStatus(Task), Palette.Get(owner.Note.Theme));
-            Hover();
-        }
+        void Menu(Point? pointer = null) { owner.TaskMenu(Task, TaskAnchor, pointer); }
         void PickSchedule()
         {
-            CancelRecognition();
             if (Group == WorkGroup.Upcoming)
             {
                 DateTime? next = Recurrence.Next(Task, day);
                 if (next.HasValue) { owner.ShowTasks(next.Value); board.Reveal(Task); }
                 return;
             }
-            if (Task.HasStages) { owner.EditPlan(Task); return; }
-            if (Task.Repeat != null) { owner.ChangeRepeat(Task, date); return; }
-            owner.PickDate(Task.DueDate ?? day, true, "截止日期", delegate(DateTime? value)
-            { controller.Tasks.SetDeadline(Task, value); board.Reveal(Task); }, date.IsVisible ? (IInputElement)date : TaskAnchor, Task.DueDate.HasValue && !Task.MonthOnly);
+            owner.EditTask(Task, date);
         }
         void SetRecognitionStatus(string status, Palette p)
         {
@@ -594,32 +568,31 @@ namespace LightNote
             AutomationProperties.SetName(check, (done ? "取消完成：" : "完成：") + Task.Text);
             check.ToolTip = (done ? "取消完成 · " : "标记完成 · ") + Task.Text;
             AutomationProperties.SetName(handle, "拖动排序：" + Task.Text);
-            AutomationProperties.SetName(edit, "编辑任务内容：" + Task.Text);
+            AutomationProperties.SetName(titleButton, "编辑任务：" + Task.Text);
             ordinal.Text = number.ToString("00"); ordinal.Foreground = Ui.Brush(p.Key == "slate" ? "#8B8C89" : p.Muted);
             if (grip != null) handle.Children.Remove(grip);
             grip = Ui.Icon("drag", p.Muted); handle.Children.Add(grip);
             SetRecognitionStatus(done ? null : controller.RecognitionStatus(Task), p);
             handle.IsHitTestVisible = CanMove; marker.Background = Ui.Brush(p.Accent);
             Hover();
-            if (!editing) label.Text = Task.Text;
-            label.FontSize = edit.FontSize = owner.Note.FontSize;
-            label.FontFamily = edit.FontFamily = new FontFamily(owner.Note.Font + ", Microsoft YaHei UI");
-            label.FontWeight = edit.FontWeight = owner.Note.Bold ? FontWeights.Bold : FontWeights.Normal;
+            label.Text = Task.Text;
+            label.FontSize = owner.Note.FontSize;
+            label.FontFamily = new FontFamily(owner.Note.Font + ", Microsoft YaHei UI");
+            label.FontWeight = owner.Note.Bold ? FontWeights.Bold : FontWeights.Normal;
             label.Foreground = Ui.Brush(done ? p.Muted : p.Ink);
-            edit.Foreground = Ui.Brush(p.Ink); edit.Background = Ui.Brush(p.Line);
             label.TextDecorations = done ? TextDecorations.Strikethrough : null;
             var project = Project.Find(controller.Store, Task.ProjectId);
             string projectName = project == null ? "未分类" : project.Name;
             projectButton.Content = project == null ? Ui.UnclassifiedDot(p) : Ui.ProjectDot(project.Color, p);
-            projectButton.ToolTip = projectName + " · 更改项目";
+            projectButton.ToolTip = projectName + " · 编辑任务";
             showProject = project != null;
             AutomationProperties.SetName(projectButton, "项目：" + projectName + " · " + Task.Text);
             DateTime? due = Task.DueDate;
             var tags = MemoTag.Read(Task);
             bool monthOnly = Task.MonthOnly && due.HasValue;
-            label.ToolTip = String.IsNullOrEmpty(Task.OriginalText) || Task.OriginalText == Task.Text ? null :
-                new TextBlock { Text = "原文  " + Task.OriginalText, TextWrapping = TextWrapping.Wrap, MaxWidth = 310 };
-            TagViews.Render(tagButton, tags, p, false);
+            titleButton.ToolTip = String.IsNullOrEmpty(Task.OriginalText) || Task.OriginalText == Task.Text ? (object)"编辑任务 · F2" :
+                new TextBlock { Text = "编辑任务 · F2\n原文  " + Task.OriginalText, TextWrapping = TextWrapping.Wrap, MaxWidth = 310 };
+            TagViews.Render(tagButton, tags, p, false, true);
             AutomationProperties.SetName(tagButton, "编辑标签：" + Task.Text);
             string tip = Task.Repeat != null ? "修改重复安排" : due.HasValue ? "截止日期 " + Task.DueOn :
                 (Task.ScheduleStart < day ? Task.CreatedOn + " 创建，" : "") + "设置截止日期";
@@ -682,7 +655,7 @@ namespace LightNote
             check.Visibility = Visibility.Collapsed;
             if (schedule == null)
             {
-                schedule = Ui.Button("", "重复安排", delegate { owner.ChangeRepeat(Task, schedule); });
+                schedule = Ui.Button("", "重复任务操作", delegate { owner.TaskMenu(Task, schedule); });
                 schedule.Width = 21; schedule.MinHeight = 22; schedule.Padding = new Thickness(0);
                 schedule.HorizontalAlignment = HorizontalAlignment.Right; schedule.Margin = CheckInset;
                 Grid.SetColumn(schedule, 4); ((Grid)Child).Children.Add(schedule);
@@ -703,24 +676,7 @@ namespace LightNote
             AutomationProperties.SetName(date, "查看下次重复 " + Planner.DateKey(next.Value) + "：" + Task.Text);
         }
 
-        public void BeginEdit()
-        {
-            if (editing) return;
-            CancelRecognition();
-            board.CommitEditing();
-            editing = true; edit.Text = Task.Text; label.Visibility = Visibility.Collapsed; edit.Visibility = Visibility.Visible;
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
-            {
-                if (editing && edit.IsVisible) { edit.Focus(); edit.SelectAll(); edit.BringIntoView(); }
-            }));
-        }
-        internal void Commit()
-        {
-            if (!editing) return;
-            string value = edit.Text; EndEdit();
-            controller.Tasks.Rename(Task, value); label.Text = Task.Text;
-        }
-        void EndEdit() { editing = false; edit.Visibility = Visibility.Collapsed; label.Visibility = Visibility.Visible; }
+        public void BeginEdit() { owner.EditTask(Task, titleButton); }
         internal void ShowLocation(bool active)
         {
             location.Visibility = active ? Visibility.Visible : Visibility.Collapsed;

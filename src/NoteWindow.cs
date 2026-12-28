@@ -304,7 +304,7 @@ namespace LightNote
             if (e.Key == Key.P && Keyboard.Modifiers == ModifierKeys.Control) { FocusComposer(); projects.Open(); e.Handled = true; return; }
             if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control) { FocusComposer(); e.Handled = true; }
             if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
-            { FinishRename(true); board.CommitEditing(); controller.Flush(); e.Handled = true; }
+            { FinishRename(true); controller.Flush(); e.Handled = true; }
             if (e.Key == Key.Escape && Note.View != "tasks") { FocusComposer(); e.Handled = true; }
         }
         void FocusView()
@@ -327,7 +327,7 @@ namespace LightNote
             if (change) controller.Changed();
             if (IsVisible) Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { if (!overlay.IsVisible && captionInput == null) FocusView(); }));
         }
-        public void CommitEditing() { FinishRename(false); board.CommitEditing(); }
+        public void CommitEditing() { FinishRename(false); }
         public void FocusComposer()
         {
             if (!LeavePopup()) return;
@@ -463,7 +463,7 @@ namespace LightNote
             }
             else if (newProject) Notice(tasks.Count == 1 ? "已新建「" + created[0].Name + "」并添加任务" :
                 "已新建 " + created.Count + " 个项目，添加 " + tasks.Count + " 条任务");
-            else if (firstTask && tasks.Count > 0) Notice(tasks[0].HasStages ? "勾完全部阶段，任务自动完成" : "点文字编辑，勾右侧方框完成，右键可编辑标签");
+            else if (firstTask && tasks.Count > 0) Notice(tasks[0].HasStages ? "勾完全部阶段，任务自动完成" : "点文字编辑任务，勾右侧方框完成");
         }
         public void DayChanged(DateTime day)
         {
@@ -498,7 +498,6 @@ namespace LightNote
             }
             var task = match.Task;
             if (task.NoteId != Note.Id || !controller.Store.PlannerTasks.Contains(task)) return;
-            board.CommitEditing();
             if (!Project.Matches(Note.ProjectFilter, task.ProjectId)) { Note.ProjectFilter = null; controller.Changed(); }
             DateTime day = DateTime.Today;
             if (task.Done)
@@ -569,7 +568,8 @@ namespace LightNote
                 reviewPlate = overlay.Children[0];
                 reviewReturn = returnFocus;
             }
-            if (planEditor != null && overlay.Children.Count == 1 && (content is CalendarPanel || content is ProjectPicker))
+            if (planEditor != null && overlay.Children.Count == 1 &&
+                (content is CalendarPanel || content is ProjectPicker || content is TagEditor))
             {
                 planPlate = overlay.Children[0];
                 planReturn = returnFocus;
@@ -629,36 +629,6 @@ namespace LightNote
             if (restoreFocus) { FrameworkElement element = returnFocus as FrameworkElement; if (element != null && element.IsVisible) element.Focus(); else FocusView(); } returnFocus = null;
         }
 
-        public void ChangeRepeat(PlannerTask task, IInputElement back)
-        {
-            var day = selectedDay;
-            DateTime initial = task.Repeat != null ? task.ScheduleStart :
-                !task.MonthOnly && task.DueDate >= day ? task.DueDate.Value : day;
-            Action<string, DateTime?> apply = delegate(string rule, DateTime? start)
-            {
-                if (day != selectedDay || !controller.Store.PlannerTasks.Contains(task)) return;
-                var old = RepeatRule.Parse(task.Repeat);
-                try { controller.Tasks.SetRepeat(task, rule, day, start); }
-                catch (ArgumentException error) { Notice(error.Message); return; }
-                board.Reveal(task);
-                var changed = RepeatRule.Parse(task.Repeat);
-                if (old != null && changed != null && old.AfterCompletion != changed.AfterCompletion)
-                {
-                    var planned = Recurrence.Next(task, day);
-                    string mode = changed.AfterCompletion ? "按完成日算" : "按原计划算";
-                    Notice(mode + (planned == day ? " · 本次待完成" :
-                        planned.HasValue ? " · 下次 " + Planner.FormatDate(planned.Value, "yyyy.M.d") : ""));
-                }
-            };
-            PickRepeat(task.Repeat, task.DueDate.HasValue, delegate(string repeat)
-            {
-                if (repeat != task.Repeat) apply(repeat, repeat == null ? (DateTime?)null : initial);
-            }, back, delegate {
-                PickDate(initial, false, "开始日期", delegate(DateTime? value) {
-                    if (value.HasValue) apply(task.Repeat, value);
-                }, back, scheduleStart: true);
-            }, initial, task);
-        }
         StackPanel MenuPanel(string name)
         {
             StackPanel menu = new StackPanel { Margin = new Thickness(10) }; Grid head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); TextBlock heading = Ui.Text(name, 13, palette.Ink); heading.TextTrimming = TextTrimming.CharacterEllipsis; heading.Margin = new Thickness(8, 0, 3, 0); heading.FontWeight = FontWeights.SemiBold; head.Children.Add(heading); Button x = Ui.IconButton("close", "关闭菜单", palette.Muted, delegate { CloseOverlay(true); }); Grid.SetColumn(x, 1); head.Children.Add(x); menu.Children.Add(head); return menu;

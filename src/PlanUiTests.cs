@@ -114,7 +114,7 @@ namespace LightNote
                 click("继续编辑计划"); click("保存分阶段任务");
                 var ordinary = controller.Tasks.Add(new[] { new TaskDraft { Text = "准备材料" } }, day, note.Id).Single();
                 layout();
-                window.TaskMenu(ordinary, delegate { }, delegate { }, Named<CheckBox>(view, "完成：准备材料"), new Point(48, 36)); layout();
+                window.TaskMenu(ordinary, Named<CheckBox>(view, "完成：准备材料"), new Point(48, 36)); layout();
                 Rect split = rect(button("拆为分阶段任务"));
                 check(bounds.Contains(split) && split.Left >= 44 && split.Left < 70,
                     "从任务标题右击时菜单跟随鼠标，完成框右移不改变弹出位置");

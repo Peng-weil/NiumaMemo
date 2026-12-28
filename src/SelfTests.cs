@@ -124,6 +124,8 @@ namespace LightNote
                 ProjectLifecycleTests.Run(check);
                 ProjectRoutingTests.Run(root, check);
                 TaskReviewTests.Run(root, check);
+                TaskUpdateTests.Run(check);
+                TaskEditFlowTests.Run(root, check);
                 ReviewRepeatTests.Run(root, check);
                 RepeatFlowTests.Run(root, check);
                 CustomRepeatFlowTests.Run(root, check);

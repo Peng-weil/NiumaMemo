@@ -61,26 +61,29 @@ namespace LightNote
                 var dot = MonthUiTests.Named<Button>(row, "项目：校对 · 整理清单");
                 check(!printed(project.Name) && dot.Content is Border && dot.Opacity == 1 && dot.ActualWidth >= 16 &&
                     dot.ToolTip.ToString().Contains(project.Name), "选中项目后仍有可点击的项目色点，悬停可看全名");
-                click("编辑标签：整理清单");
+                click("编辑标签：整理清单"); click("确认任务标签");
                 show(1).IsChecked = true; click("添加标签"); field(3).Text = "本轮"; click("时间标签 3"); click("保存标签");
+                check(!printed("本轮"), "标签只存入编辑弹窗，更新前不会改动列表");
+                click("更新任务");
                 check(printed("春节前") && printed("复核关口") && printed("本轮") && printed("2.5") &&
                     task.Tags[2].LinkedDue == null, "保存后可添加独立时间标签并恢复显示，使用统一的截止日期");
-                click("编辑标签：整理清单"); click("删除标签 1"); click("取消标签编辑");
+                click("编辑标签：整理清单"); click("确认任务标签"); click("删除标签 1"); click("取消标签编辑"); click("取消编辑任务");
                 check(task.Tags.Count == 3 && printed("春节前"), "取消编辑不会删除已存标签");
                 control.Tasks.SetDeadline(task, day.AddDays(8)); layout();
                 check(task.DueOn == "2027-01-03" && !printed("春节前") && printed("本轮") && printed("复核关口") &&
                     task.Tags.Count == 2, "改期只移除跟随旧日期的时间标签");
-                click("编辑标签：整理清单"); show(1).IsChecked = show(2).IsChecked = false; click("保存标签");
+                click("编辑标签：整理清单"); click("确认任务标签"); show(1).IsChecked = show(2).IsChecked = false;
+                click("保存标签"); click("更新任务");
                 check(!printed("复核关口") && !printed("本轮") && NoteLookup.Find(note, store.PlannerTasks, "复核关口", day).Task == task,
                     "隐藏所有标签后仍可按标签查找原任务");
                 Action menu = delegate {
-                    window.TaskMenu(task, row.BeginEdit, delegate { }, MonthUiTests.Visible<CheckBox>(row).Single());
-                    click("编辑标签");
+                    window.TaskMenu(task, MonthUiTests.Visible<CheckBox>(row).Single());
+                    click("编辑任务"); click("确认任务标签");
                 };
-                menu(); click("删除标签 2"); click("删除标签 1"); click("保存标签");
+                menu(); click("删除标签 2"); click("删除标签 1"); click("保存标签"); click("更新任务");
                 check(MemoTag.Read(file.Load().PlannerTasks.Single()).Count == 0 && task.OriginalText == source,
                     "从右键菜单清空标签，重新读取不恢复旧标签，保留原文");
-                menu(); field(1).Text = "自定义阶段"; click("保存标签");
+                menu(); field(1).Text = "自定义阶段"; click("保存标签"); click("更新任务");
                 check(printed("自定义阶段") && file.Load().PlannerTasks.Single().Tags.Single().Text == "自定义阶段",
                     "没有标签的任务可以从右键菜单新建标签");
                 input.Text = "明年三月，核对样张"; click("添加任务 1");
