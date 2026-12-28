@@ -21,10 +21,10 @@ namespace LightNote
             var right = tasks.Add(new[] { new TaskDraft { Text = "审核材料" },
                 new TaskDraft { Text = "整理资料", ProjectId = project.Id } }, day, b.Id);
             check(left[0].Order == 1 && right[0].Order == 1 && left[1].Order == 2 && right[1].Order == 2 &&
-                !tasks.Move(left[0].Id, right[0].Id, true, day) && !tasks.Move(right[1].Id, left[0].Id, false) &&
-                tasks.Move(left[1].Id, left[0].Id, false, day) && left[1].Order == 1 && left[0].Order == 2 &&
-                right[0].Order == 1 && right[1].Order == 2,
-                "便签分别排序，拖动只改变本签，跨签拖动无效");
+                !tasks.Move(left[1].Id, right[0].Id, true, day) && !tasks.Move(right[1].Id, left[1].Id, false) &&
+                !tasks.Move(left[1].Id, left[0].Id, false, day) && left[0].Order == 1 && left[1].Order == 2 &&
+                tasks.Move(right[1].Id, right[0].Id, false, day) && right[0].Order == 2 && right[1].Order == 1,
+                "便签分别排序，拖动只改变本签同一组任务，跨签或跨组拖动无效");
 
             tasks.Complete(left[0], true, day);
             int first = tasks.UndoRevisionFor(a.Id);
@@ -40,7 +40,7 @@ namespace LightNote
                 tasks.UndoRevisionFor(a.Id) > first && tasks.UndoRevisionFor(b.Id) == second && right[0].Done &&
                 tasks.UndoCompletion(b.Id) && !right[0].Done, "交替勾选普通和重复任务后，每张便签分别撤销并更新自己的提示");
 
-            tasks.Move(left[0].Id, left[1].Id, false);
+            tasks.Move(right[0].Id, right[1].Id, false);
             tasks.Remove(left[1]); tasks.Remove(right[1]);
             tasks.RemoveProject(project);
             var addedA = tasks.Add(new[] { new TaskDraft { Text = "新材料" } }, day, a.Id).Single();

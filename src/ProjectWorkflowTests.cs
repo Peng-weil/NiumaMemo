@@ -53,9 +53,10 @@ namespace LightNote
                 note.Drafts[2].DueOn = Planner.DateKey(DateTime.Today.AddDays(9));
                 Find<Button>(content, "添加全部草稿任务").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var selected = WorkDates.ForDay(store, DateTime.Today, a.Id);
-                check(selected[WorkGroup.Daily].Count == 1 && selected[WorkGroup.Soon].Single().Text == "验证性能" &&
+                check(!selected[WorkGroup.Daily].Any() && selected[WorkGroup.Undated].Single() == store.PlannerTasks[0] &&
+                      selected[WorkGroup.Soon].Single().Text == "验证性能" &&
                       selected[WorkGroup.Later].Count == 0 && WorkDates.ForDay(store,DateTime.Today)[WorkGroup.Later].Count == 1,
-                      "Project filters combine with daily, soon and later groups without changing the source list.");
+                      "Project filters keep undated tasks separate from today's routine and dated tasks.");
                 controller.Tasks.Complete(store.PlannerTasks[0],true,DateTime.Today);
                 check(WorkDates.ForDay(store,DateTime.Today,a.Id)[WorkGroup.Finished].Count == 1 &&
                       WorkDates.ForDay(store,DateTime.Today,b.Id)[WorkGroup.Finished].Count == 0,
@@ -63,7 +64,7 @@ namespace LightNote
                 window.FilterProjects(null); layOut();
                 Find<TextBox>(content,"新增任务 1").Text = "普通待办";
                 Find<Button>(content, "添加任务 1").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                check(WorkDates.ForDay(store,DateTime.Today,Project.Unclassified)[WorkGroup.Daily].Single().Text == "普通待办",
+                check(WorkDates.ForDay(store,DateTime.Today,Project.Unclassified)[WorkGroup.Undated].Single().Text == "普通待办",
                       "A blank row in the all-project view does not inherit the previous filter.");
             }
             finally { controller.Exiting = true; window.Close(); controller.Dispose(); }

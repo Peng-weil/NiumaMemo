@@ -35,7 +35,8 @@ namespace LightNote
                 store.PlannerTasks.Add(task);
                 return task;
             };
-            for (int i = 0; i < 15; ++i) add("待办事项 " + i, null);
+            // Keep the earliest deadline below the fold, with undated tasks after it.
+            for (int i = 0; i < 15; ++i) add("待办事项 " + i, null).Repeat = i < 13 ? "daily" : null;
             add("其他项目", "2027-06-01").ProjectId = store.Projects[1].Id;
             add("尚未开始", "2027-06-02").ScheduleFrom = "2027-06-15";
             Planner.Complete(add("已完成", "2027-06-03"), true, day);

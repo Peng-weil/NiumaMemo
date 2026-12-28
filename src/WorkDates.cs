@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace LightNote
 {
-    internal enum WorkGroup { Daily, Soon, Later, Finished, Upcoming }
+    internal enum WorkGroup { Daily, Soon, Later, Undated, Finished, Upcoming }
 
     // The horizon is a display rule only. Advancing the calendar never moves or copies a saved task.
     internal static class WorkDates
@@ -24,7 +24,7 @@ namespace LightNote
         {
             if (Planner.DoneOn(task, day)) return WorkGroup.Finished;
             DateTime? due = task.ActionDate;
-            if (!due.HasValue) return WorkGroup.Daily;
+            if (!due.HasValue) return task.Repeat == null ? WorkGroup.Undated : WorkGroup.Daily;
             if (task.MonthOnly && due.Value.Year == day.Year && due.Value.Month == day.Month) return WorkGroup.Soon;
             return (due.Value - day.Date).Days <= Horizon ? WorkGroup.Soon : WorkGroup.Later;
         }
@@ -85,11 +85,15 @@ namespace LightNote
         public static Dictionary<WorkGroup, List<PlannerTask>> ForDay(NoteStore store, DateTime day, string filter = null, string noteId = null)
         {
             var groups = new Dictionary<WorkGroup, List<PlannerTask>> {
-                { WorkGroup.Daily, Planner.Daily(store, day, noteId) },
+                { WorkGroup.Daily, new List<PlannerTask>() },
                 { WorkGroup.Soon, new List<PlannerTask>() },
                 { WorkGroup.Later, new List<PlannerTask>() },
+                { WorkGroup.Undated, new List<PlannerTask>() },
                 { WorkGroup.Finished, Planner.Completed(store, day, noteId) }
             };
+            // The two lists share a stored order but only scheduled routines
+            // belong in today's work. Keep existing records and order intact.
+            foreach (var task in Planner.Daily(store, day, noteId)) groups[Group(task, day)].Add(task);
             var dated = Planner.LongTerm(store, day, noteId);
             var note = store.Notes.FirstOrDefault(n => n.Id == noteId);
             IEnumerable<PlannerTask> ordered = dated;

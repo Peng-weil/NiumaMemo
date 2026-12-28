@@ -238,9 +238,10 @@ namespace LightNote
                 var source = row(daily);
                 board.TrackDrag(source, row(first).TranslatePoint(new Point(8, 3), board));
                 board.DropRow(source); layout();
-                check(Planner.Daily(store, day).SequenceEqual(new[] { daily, first }) &&
+                check(row(daily).Group == WorkGroup.Daily && row(first).Group == WorkGroup.Undated &&
+                      first.Order < daily.Order && !controller.Tasks.Move(daily.Id, first.Id, false, day) &&
                       row(daily) == source && note.Drafts.Single().Repeat == null,
-                    "按离屏行坐标拖到首位后顺序生效，新草稿不继承刚提交的重复规则");
+                    "当日重复与无截止日期任务分组展示，跨组拖动不会改动顺序或草稿");
 
                 Action<PlannerTask> menu = delegate(PlannerTask task)
                 {

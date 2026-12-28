@@ -75,13 +75,14 @@ namespace LightNote
                 new TaskDraft { Text = "第八天", DueOn = "2027-01-04" }
             }, day, "n");
             var groups = WorkDates.ForDay(store, day);
-            check(groups[WorkGroup.Daily].Single() == entries[0] &&
+            check(groups[WorkGroup.Undated].Single() == entries[0] && !groups[WorkGroup.Daily].Any() &&
                   groups[WorkGroup.Soon].SequenceEqual(new[] { entries[1], entries[2] }) &&
                   groups[WorkGroup.Later].Single() == entries[3] &&
                   groups.Values.SelectMany(items => items).Distinct().Count() == 4,
                   "Overdue, seven-day and long-term tasks have exactly one group across a year boundary.");
             var tomorrow = WorkDates.ForDay(store, day.AddDays(1));
-            check(tomorrow[WorkGroup.Soon].Contains(entries[3]) && tomorrow[WorkGroup.Later].Count == 0 &&
+            check(tomorrow[WorkGroup.Undated].Single() == entries[0] && !tomorrow[WorkGroup.Daily].Any() &&
+                  tomorrow[WorkGroup.Soon].Contains(entries[3]) && tomorrow[WorkGroup.Later].Count == 0 &&
                   entries[3].DueOn == "2027-01-04" && store.PlannerTasks.Count == 4,
                   "The eighth-day deadline enters the seven-day view without changing or copying the task.");
             tasks.Complete(entries[1], true, day);

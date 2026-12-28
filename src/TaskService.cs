@@ -480,7 +480,8 @@ namespace LightNote
         {
             PlannerTask source = store.PlannerTasks.FirstOrDefault(t => t.Id == sourceId), target = store.PlannerTasks.FirstOrDefault(t => t.Id == targetId);
             if (source == null || target == null || source == target || source.Done || target.Done ||
-                (source.NoteId ?? "") != (target.NoteId ?? "") || source.DueDate.HasValue != target.DueDate.HasValue) return false;
+                (source.NoteId ?? "") != (target.NoteId ?? "") || source.DueDate.HasValue != target.DueDate.HasValue ||
+                (source.Repeat == null) != (target.Repeat == null)) return false;
             List<PlannerTask> ordered = OrderGroup(source.NoteId, source.DueDate.HasValue).OrderBy(t => t.Order).ToList();
             if (source.DueDate.HasValue)
             {

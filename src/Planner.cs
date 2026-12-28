@@ -179,7 +179,7 @@ namespace LightNote
         public static string DueLabel(PlannerTask task, DateTime day)
         {
             if (task.Repeat != null) return WorkDates.RuleLabel(task.Repeat);
-            if (!task.DueDate.HasValue) return task.ScheduleStart < day.Date ? "顺延 · " + FormatDate(task.ScheduleStart, "MM.dd") : "";
+            if (!task.DueDate.HasValue) return "未设截止日期";
             DateTime due = task.DueDate.Value;
             if (task.MonthOnly) return "截止日期 " + TaskRecognition.MonthText(due);
             if (task.Tentative) return "截止日期 " + FormatDate(due, "yyyy.M.d");

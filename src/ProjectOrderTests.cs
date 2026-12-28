@@ -54,8 +54,10 @@ namespace LightNote
                 window.ShowTasks(day); layout();
                 var board = Visible<PlannerBoard>(view).Single();
                 Func<IEnumerable<PlannerTask>> tasks = () => Visible<TaskRowView>(board).Select(r => r.Task);
-                check(!note.GroupByProject && tasks().SequenceEqual(new[] { first, second, free, early, late }),
-                    "全部视图默认按时间分组");
+                check(!note.GroupByProject && tasks().SequenceEqual(new[] { early, late, first, second, free }) &&
+                    Visible<TextBlock>(board).Any(t => t.Text == "未设截止日期") &&
+                    !Visible<TextBlock>(board).Any(t => t.Text == "今日待办" || t.Text == "当日待办"),
+                    "全部视图先显示有期限的任务，未设截止日期单独分组，无重复任务时隐藏当日待办");
                 var bar = Visible<ProjectBar>(view).Single();
                 var left = Visible<Button>(bar).Single(x => a.Id.Equals(x.Tag));
                 var right = Visible<Button>(bar).Single(x => b.Id.Equals(x.Tag));
@@ -93,7 +95,7 @@ namespace LightNote
                 check(ProjectOrder.Grouped(note, store) && tasks().First() == second, "返回全部时记住分组与排序");
                 const string menu = "筛选与管理项目  Ctrl+P";
                 click(menu); click("按时间分组");
-                check(!note.GroupByProject && tasks().Last() == late && note.ProjectOrder[0] == b.Id,
+                check(!note.GroupByProject && tasks().SequenceEqual(new[] { early, late, second, first, free }) && note.ProjectOrder[0] == b.Id,
                     "切回时间分组后保留顶部自定义顺序");
                 click(menu); click("按项目分组");
                 check(note.GroupByProject && tasks().Last() == free, "可从筛选面板直接选择按项目分组");
@@ -149,6 +151,31 @@ namespace LightNote
                 click(menu); click("按时间分组");
                 check(!note.ManualDeadlineOrder && board.EarliestLabel == "最早 4.8",
                     "恢复时间分组后仍定位真正最早的截止日期");
+
+                var routine = add(b, null); routine.Repeat = "daily";
+                window.FilterProjects(b.Id); layout();
+                check(tasks().SequenceEqual(new[] { routine, between, second, first }) && board.PendingCount == 4 &&
+                    row(routine).Group == WorkGroup.Daily && row(first).Group == WorkGroup.Undated &&
+                    board.EarliestLabel == "最早 4.22" && board.LateCount == 0,
+                    "单个项目分开当日重复和无截止任务，总待办包含两组，最早日期只看截止任务");
+                controller.Tasks.SetDeadline(first, day.AddDays(1)); layout();
+                check(row(first).Group == WorkGroup.Soon && board.EarliestLabel == "最早 4.7" && tasks().Count() == 4,
+                    "补设日期立即进入近期截止，不重复显示");
+                controller.Tasks.SetDeadline(first, null); layout();
+                check(row(first).Group == WorkGroup.Undated && board.EarliestLabel == "最早 4.22" &&
+                    tasks().Count(t => t == first) == 1, "清除日期移回未设截止日期，恢复最早到期项");
+                window.ShowTasks(day.AddDays(1)); layout();
+                check(row(first).Group == WorkGroup.Undated && row(routine).Group == WorkGroup.Daily &&
+                    !Visible<Button>(row(first)).Any(btn => (btn.Content as string) == "顺延"),
+                    "无截止的普通任务跨天保留，无顺延或逾期提示");
+                click(menu); click("按项目分组");
+                check(tasks().Where(t => t.ProjectId == b.Id).SequenceEqual(new[] { routine, between, second, first }) &&
+                    Visible<Button>(row(first)).Any(btn => (btn.Content as string) == "无截止"),
+                    "按项目排列时无截止任务保留在所属项目末尾，显示可点的无截止标记");
+                controller.Tasks.Complete(first, true, day.AddDays(1)); layout();
+                check(!tasks().Contains(first) && controller.Tasks.UndoCompletion(note.Id) &&
+                    tasks().Count(t => t == first) == 1 && row(first).Group == WorkGroup.Undated,
+                    "无截止任务完成再撤销后仍只显示一次，保留所属组");
             }
             finally { controller.Exiting = true; window.Close(); controller.Dispose(); }
         }

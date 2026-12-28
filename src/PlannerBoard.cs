@@ -47,7 +47,7 @@ namespace LightNote
                 projectDot.Visibility = Visibility.Visible;
                 projectDot.Child = project == null ? Ui.UnclassifiedDot(p) : Ui.ProjectDot(project.Color, p);
                 AutomationProperties.SetName(toggle, "展开或收起项目 " + name);
-                toggle.ToolTip = name + "\n项目内依次显示今日待办、近期截止、长期任务";
+                toggle.ToolTip = name + "\n项目内先显示当日重复任务和有截止日期的任务，未设截止日期的排在最后";
             }
             public void SetOpen(bool open)
             {
@@ -159,13 +159,14 @@ namespace LightNote
             emptyState = new StackPanel { VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Margin = new Thickness(0, 0, 6, 9) };
             mark = new Border { Margin = new Thickness(0, 0, 0, 1), Opacity = 0.29 };
             emptyState.Children.Add(mark); emptyState.Children.Add(empty); Children.Add(emptyState);
-            sections.Add(WorkGroup.Daily, new Section("今日待办", "未设置截止日期的任务会自动顺延，重复任务按日勾选", false));
+            sections.Add(WorkGroup.Daily, new Section("今日待办", "这一天需要完成的重复任务，包括按完成日顺延的任务", false));
             sections.Add(WorkGroup.Soon, new Section("近期截止", "已逾期、7 天内截止，或只指定了本月的任务及阶段", false));
             sections.Add(WorkGroup.Later, new Section("长期任务", "任务或当前阶段在 7 天以后截止，到期前自动移入近期", false));
+            sections.Add(WorkGroup.Undated, new Section("未设截止日期", "一直保留到完成。点任务右侧的日历可设置截止日期", false));
             sections.Add(WorkGroup.Upcoming, new Section("下次重复", "不计入当天待办。点日期查看那一天，点双箭头可提前完成或修改安排", false));
             sections.Add(WorkGroup.Finished, new Section("已完成", "这一天完成的任务", true));
             content.Children.Add(projectList);
-            foreach (var g in new[] { WorkGroup.Daily, WorkGroup.Soon, WorkGroup.Later, WorkGroup.Upcoming, WorkGroup.Finished })
+            foreach (var g in new[] { WorkGroup.Daily, WorkGroup.Soon, WorkGroup.Later, WorkGroup.Undated, WorkGroup.Upcoming, WorkGroup.Finished })
                 content.Children.Add(sections[g].Panel);
         }
 
@@ -240,7 +241,7 @@ namespace LightNote
             // task in Soon should not jump ahead of an earlier, precise date in Later.
             var dated = groups[WorkGroup.Soon].Concat(groups[WorkGroup.Later]);
             var sorted = owner.Note.ManualDeadlineOrder ? dated.OrderBy(t => t.Order) : WorkDates.ByDeadline(dated);
-            var lookup = groups[WorkGroup.Daily].Concat(sorted)
+            var lookup = groups[WorkGroup.Daily].Concat(sorted).Concat(groups[WorkGroup.Undated])
                 .ToLookup(t => valid.Contains(t.ProjectId) ? t.ProjectId : Project.Unclassified);
             ordered.Add(null); // unassigned tasks always follow named projects
             int index = 0;
@@ -288,7 +289,7 @@ namespace LightNote
                     panel.Children.Insert(Math.Min(i, panel.Children.Count), row);
                 }
                 containers[tasks[i].Id] = section;
-                row.Update(i + 1, day, group ?? WorkDates.Group(tasks[i], day));
+                row.Update(i + 1, day, group ?? WorkDates.Group(tasks[i], day), grouped);
             }
         }
 
@@ -327,7 +328,7 @@ namespace LightNote
         {
             return row != other && row.Parent != null && row.Parent == other.Parent &&
                 row.CanMove && other.CanMove &&
-                (row.Group == other.Group || (grouped && row.Group != WorkGroup.Daily && other.Group != WorkGroup.Daily));
+                (row.Group == other.Group || (grouped && row.Task.DueDate.HasValue && other.Task.DueDate.HasValue));
         }
 
         internal void Step(TaskRowView row, int direction)
@@ -584,7 +585,7 @@ namespace LightNote
             date.Opacity = controls || showDate ? 1 : 0;
             Background = controls ? Ui.Brush("#12808080") : Brushes.Transparent;
         }
-        internal void Update(int number, DateTime dateDay, WorkGroup group)
+        internal void Update(int number, DateTime dateDay, WorkGroup group, bool grouped)
         {
             day = dateDay; Group = group; bool done = group == WorkGroup.Finished;
             Palette p = Palette.Get(owner.Note.Theme);
@@ -630,7 +631,7 @@ namespace LightNote
             string caption = monthOnly ? TaskRecognition.MonthText(due.Value) :
                 due.HasValue ? TaskRecognition.DateText(due.Value, day, false) :
                 Task.Repeat != null ? WorkDates.ShortRule(Task.Repeat) :
-                !done && Task.ScheduleStart < day ? "顺延" : "";
+                grouped && group == WorkGroup.Undated ? "无截止" : "";
             StyleDate(date, p, caption, Task.Tentative || monthOnly || done ? null : due, done);
             if (Task.Repeat != null && group != WorkGroup.Upcoming)
             {

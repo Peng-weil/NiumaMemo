@@ -170,7 +170,7 @@ namespace LightNote
                 string name = byProject ? "按项目" : "按时间";
                 var button = Ui.Button(name, name + "分组", delegate { group(byProject); });
                 button.ToolTip = byProject ? "按顶部项目顺序分组，恢复组内按截止日期排序" :
-                    "按今日、近期截止和长期任务分组，恢复按截止日期排序";
+                    "按今日待办、近期截止、长期任务和未设截止日期分组，恢复按截止日期排序";
                 button.Padding = new Thickness(7, 1, 7, 1); button.Height = button.MinHeight = 24;
                 button.FontSize = 12; button.Foreground = Ui.Brush(picked ? palette.Paper : palette.Ink);
                 button.Background = picked ? Ui.Brush(palette.Accent) : Brushes.Transparent;
